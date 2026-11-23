@@ -100,7 +100,7 @@ bool IsLang(const std::string& text)
 void ParseInto(const json& root, SpeechConfig& config)
 {
 	Object(root, "(root)");
-	CheckKeys(root, "", {"control", "streaming", "mistral", "limits", "voices", "tts", "asr", "comp"});
+	CheckKeys(root, "", {"control", "streaming", "mistral", "limits", "voices", "tts", "asr", "comp", "pred"});
 
 	if (!root.contains("control"))
 		Fail("'control.allow' is mandatory");
@@ -152,7 +152,7 @@ void ParseInto(const json& root, SpeechConfig& config)
 		if (limits.contains("maxSessions"))
 		{
 			const json& max = Object(limits["maxSessions"], "limits.maxSessions");
-			CheckKeys(max, "limits.maxSessions", {"asr", "tts", "comp"});
+			CheckKeys(max, "limits.maxSessions", {"asr", "tts", "comp", "pred"});
 			for (int i = 0; i < SpeechFunctionCount; ++i)
 				ReadInt(max, "limits.maxSessions", SpeechFunctionName((SpeechFunction)i), config.maxSessions[i], 0, 100000);
 		}
@@ -208,6 +208,13 @@ void ParseInto(const json& root, SpeechConfig& config)
 		const json& comp = Object(root["comp"], "comp");
 		CheckKeys(comp, "comp", {"model"});
 		ReadString(comp, "comp", "model", config.compModel);
+	}
+
+	if (root.contains("pred"))
+	{
+		const json& pred = Object(root["pred"], "pred");
+		CheckKeys(pred, "pred", {"model"});
+		ReadString(pred, "pred", "model", config.predModel);
 	}
 }
 

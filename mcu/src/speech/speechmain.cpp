@@ -24,6 +24,7 @@
 #include "speech/backendprobe.h"
 #include "speech/compsession.h"
 #include "speech/controlhandler.h"
+#include "speech/predsession.h"
 #include "speech/speechconfig.h"
 #include "speech/speechstatus.h"
 #include "speech/streaminghandler.h"
@@ -188,6 +189,9 @@ int main(int argc, char** argv)
 	});
 	streaming.SetFactory(SpeechFunction::Comp, [&backend](const SpeechSession::Params& params) {
 		return std::make_shared<CompSession>(params, backend);
+	});
+	streaming.SetFactory(SpeechFunction::Pred, [&backend](const SpeechSession::Params& params) {
+		return std::make_shared<PredSession>(params, backend);
 	});
 	wsServer.SetSecure(loaded->streamingSecure, loaded->streamingCert.c_str(), loaded->streamingKey.c_str());
 	wsServer.AddHandler("/streaming/", &streaming);

@@ -52,7 +52,8 @@ json Instant(time_t when)
 
 json UsageJSON(const UsageCounters::Usage& usage)
 {
-	return json{{"asrAudioSecs", usage.asrAudioMs/1000.0}, {"ttsChars", usage.ttsChars}, {"compTokens", usage.compTokens}};
+	return json{{"asrAudioSecs", usage.asrAudioMs/1000.0}, {"ttsChars", usage.ttsChars}, {"compTokens", usage.compTokens},
+		{"predTokens", usage.predTokens}};
 }
 
 }
@@ -143,16 +144,16 @@ std::string SpeechStatus::RenderText(const Info& info)
 		(unsigned long long)info.tokens.consumed, (unsigned long long)info.tokens.expiredUnused);
 	out += buf;
 
-	out += "\nUsage            asr audio s / tts chars / comp tokens\n";
-	snprintf(buf, sizeof(buf), "  %-14s %.1f / %llu / %llu\n", "(total)",
+	out += "\nUsage            asr audio s / tts chars / comp tokens / pred tokens\n";
+	snprintf(buf, sizeof(buf), "  %-14s %.1f / %llu / %llu / %llu\n", "(total)",
 		info.usage.asrAudioMs/1000.0, (unsigned long long)info.usage.ttsChars,
-		(unsigned long long)info.usage.compTokens);
+		(unsigned long long)info.usage.compTokens, (unsigned long long)info.usage.predTokens);
 	out += buf;
 	for (const auto& entry : info.usageByAccount)
 	{
-		snprintf(buf, sizeof(buf), "  %-14s %.1f / %llu / %llu\n", entry.first.c_str(),
+		snprintf(buf, sizeof(buf), "  %-14s %.1f / %llu / %llu / %llu\n", entry.first.c_str(),
 			entry.second.asrAudioMs/1000.0, (unsigned long long)entry.second.ttsChars,
-			(unsigned long long)entry.second.compTokens);
+			(unsigned long long)entry.second.compTokens, (unsigned long long)entry.second.predTokens);
 		out += buf;
 	}
 	return out;

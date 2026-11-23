@@ -39,7 +39,7 @@ struct SpeechConfig
 	// How often Mistral is asked whether it answers; 0: never.
 	int		mistralProbeSecs = 30;
 
-	int		maxSessions[SpeechFunctionCount] = { 20, 20, 20 };
+	int		maxSessions[SpeechFunctionCount] = { 20, 20, 20, 0 };
 	int		idleSecs = 60;
 	int		maxSessionSecs = 3600;
 
@@ -52,6 +52,7 @@ struct SpeechConfig
 	int		asrSilenceMs = 1500;
 	int		asrPauseCloseSecs = 30;
 	std::string	compModel = "mistral-small-latest";
+	std::string	predModel = "mistral-small-latest";
 
 	static std::shared_ptr<const SpeechConfig> Parse(const std::string& text, std::string& error);
 	static std::shared_ptr<const SpeechConfig> Load(const std::string& path, std::string& error);

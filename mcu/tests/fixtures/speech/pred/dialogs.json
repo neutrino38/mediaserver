@@ -1,0 +1,331 @@
+{
+  "lang": "fr",
+  "scenarios": [
+    {
+      "name": "rdv-medical",
+      "turns": [
+        {
+          "from": "other",
+          "text": "Cabinet médical des Tilleuls, bonjour."
+        },
+        {
+          "from": "me",
+          "text": "Bonjour, je voudrais prendre un rendez-vous avec le docteur Lambert."
+        },
+        {
+          "from": "other",
+          "text": "Oui, c'est pour quel motif ?"
+        },
+        {
+          "from": "me",
+          "text": "J'ai mal au dos depuis une semaine."
+        },
+        {
+          "from": "other",
+          "text": "D'accord. Vous êtes déjà patient chez nous ?"
+        },
+        {
+          "from": "me",
+          "text": "Oui, je suis déjà venu l'année dernière."
+        },
+        {
+          "from": "other",
+          "text": "Très bien. Je peux vous proposer jeudi à dix heures ou vendredi à quinze heures trente."
+        },
+        {
+          "from": "me",
+          "text": "Je préfère vendredi à quinze heures trente."
+        },
+        {
+          "from": "other",
+          "text": "C'est noté. Pensez à apporter votre carte vitale."
+        },
+        {
+          "from": "me",
+          "text": "D'accord, merci beaucoup. Bonne journée."
+        }
+      ]
+    },
+    {
+      "name": "caf-situation",
+      "turns": [
+        {
+          "from": "other",
+          "text": "Caisse d'allocations familiales, bonjour, que puis-je faire pour vous ?"
+        },
+        {
+          "from": "me",
+          "text": "Bonjour, je voudrais savoir où en est mon dossier."
+        },
+        {
+          "from": "other",
+          "text": "Bien sûr. Pouvez-vous me donner votre numéro d'allocataire ?"
+        },
+        {
+          "from": "me",
+          "text": "Je ne l'ai pas sous les yeux, je peux vous donner ma date de naissance."
+        },
+        {
+          "from": "other",
+          "text": "Oui, allez-y, avec votre nom et votre code postal."
+        },
+        {
+          "from": "me",
+          "text": "Je m'appelle Paul Durand, né le douze mars mille neuf cent quatre-vingt, code postal trente-quatre mille."
+        },
+        {
+          "from": "other",
+          "text": "Merci. Je vois votre dossier. Il concerne quelle prestation ?"
+        },
+        {
+          "from": "me",
+          "text": "C'est pour l'aide au logement, j'ai déménagé le mois dernier."
+        },
+        {
+          "from": "other",
+          "text": "Je vois que votre changement d'adresse est enregistré, mais il nous manque l'attestation de loyer."
+        },
+        {
+          "from": "me",
+          "text": "Je l'ai envoyée il y a deux semaines par courrier."
+        },
+        {
+          "from": "other",
+          "text": "Nous ne l'avons pas reçue. Vous pouvez la déposer sur votre espace en ligne, ce sera plus rapide."
+        },
+        {
+          "from": "me",
+          "text": "D'accord, je vais le faire aujourd'hui. Quand est-ce que je serai payé ?"
+        },
+        {
+          "from": "other",
+          "text": "Une fois le document reçu, comptez environ dix jours."
+        },
+        {
+          "from": "me",
+          "text": "Très bien, merci pour votre aide. Au revoir."
+        }
+      ]
+    },
+    {
+      "name": "mairie-etat-civil",
+      "turns": [
+        {
+          "from": "other",
+          "text": "Mairie de Saint-Martin, service de l'état civil, bonjour."
+        },
+        {
+          "from": "me",
+          "text": "Bonjour, j'ai besoin d'un acte de naissance."
+        },
+        {
+          "from": "other",
+          "text": "Vous êtes né dans notre commune ?"
+        },
+        {
+          "from": "me",
+          "text": "Oui, je suis né à Saint-Martin."
+        },
+        {
+          "from": "other",
+          "text": "C'est pour quelle démarche ?"
+        },
+        {
+          "from": "me",
+          "text": "C'est pour refaire mon passeport."
+        },
+        {
+          "from": "other",
+          "text": "Il vous faut donc une copie intégrale. Vous pouvez la demander en ligne ou venir au guichet."
+        },
+        {
+          "from": "me",
+          "text": "Je préfère venir sur place. Quels sont vos horaires ?"
+        },
+        {
+          "from": "other",
+          "text": "Nous sommes ouverts du lundi au vendredi, de neuf heures à midi et de quatorze heures à dix-sept heures."
+        },
+        {
+          "from": "me",
+          "text": "Est-ce qu'il faut prendre rendez-vous ?"
+        },
+        {
+          "from": "other",
+          "text": "Non, ce n'est pas nécessaire. Venez avec une pièce d'identité."
+        },
+        {
+          "from": "me",
+          "text": "Combien de temps faut-il pour l'avoir ?"
+        },
+        {
+          "from": "other",
+          "text": "Nous vous le remettons tout de suite, au guichet."
+        },
+        {
+          "from": "me",
+          "text": "Parfait, je passerai demain matin. Merci, au revoir."
+        }
+      ]
+    },
+    {
+      "name": "banque-carte",
+      "turns": [
+        {
+          "from": "other",
+          "text": "Banque du Midi, service clients, bonjour."
+        },
+        {
+          "from": "me",
+          "text": "Bonjour, ma carte bancaire ne fonctionne plus."
+        },
+        {
+          "from": "other",
+          "text": "Que se passe-t-il exactement ?"
+        },
+        {
+          "from": "me",
+          "text": "Le paiement a été refusé deux fois ce matin."
+        },
+        {
+          "from": "other",
+          "text": "Je regarde. Avez-vous fait trois codes faux récemment ?"
+        },
+        {
+          "from": "me",
+          "text": "Non, je ne crois pas."
+        },
+        {
+          "from": "other",
+          "text": "Je vois que vous avez atteint votre plafond de paiement pour ce mois-ci."
+        },
+        {
+          "from": "me",
+          "text": "Est-ce que vous pouvez l'augmenter ?"
+        },
+        {
+          "from": "other",
+          "text": "Oui, je peux le relever de cinq cents euros jusqu'à la fin du mois. Cela vous convient ?"
+        },
+        {
+          "from": "me",
+          "text": "Oui, ça me convient très bien."
+        },
+        {
+          "from": "other",
+          "text": "C'est fait. La carte fonctionnera de nouveau dans une heure."
+        },
+        {
+          "from": "me",
+          "text": "Merci beaucoup, bonne fin de journée."
+        }
+      ]
+    },
+    {
+      "name": "plombier-fuite",
+      "turns": [
+        {
+          "from": "other",
+          "text": "Plomberie Garcia, j'écoute."
+        },
+        {
+          "from": "me",
+          "text": "Bonjour, j'ai une fuite d'eau sous mon évier."
+        },
+        {
+          "from": "other",
+          "text": "C'est une grosse fuite ? Vous avez coupé l'eau ?"
+        },
+        {
+          "from": "me",
+          "text": "Oui, j'ai coupé l'eau, mais je ne peux plus utiliser la cuisine."
+        },
+        {
+          "from": "other",
+          "text": "D'accord. Vous habitez où ?"
+        },
+        {
+          "from": "me",
+          "text": "J'habite au douze rue des Lilas, à Montpellier."
+        },
+        {
+          "from": "other",
+          "text": "Je peux passer cet après-midi vers seize heures."
+        },
+        {
+          "from": "me",
+          "text": "C'est possible un peu plus tôt ?"
+        },
+        {
+          "from": "other",
+          "text": "Au mieux quatorze heures trente."
+        },
+        {
+          "from": "me",
+          "text": "Très bien, quatorze heures trente. Combien ça va coûter ?"
+        },
+        {
+          "from": "other",
+          "text": "Le déplacement est à quarante euros, ensuite ça dépend de la réparation."
+        },
+        {
+          "from": "me",
+          "text": "D'accord, à tout à l'heure."
+        }
+      ]
+    },
+    {
+      "name": "proche-diner",
+      "turns": [
+        {
+          "from": "other",
+          "text": "Allô ?"
+        },
+        {
+          "from": "me",
+          "text": "Salut maman, c'est moi."
+        },
+        {
+          "from": "other",
+          "text": "Ah, bonjour mon grand ! Comment tu vas ?"
+        },
+        {
+          "from": "me",
+          "text": "Ça va bien, et toi ?"
+        },
+        {
+          "from": "other",
+          "text": "Ça va. Tu viens toujours dimanche ?"
+        },
+        {
+          "from": "me",
+          "text": "Oui, je viens avec les enfants."
+        },
+        {
+          "from": "other",
+          "text": "Super. Vous arrivez vers quelle heure ?"
+        },
+        {
+          "from": "me",
+          "text": "On sera là vers midi."
+        },
+        {
+          "from": "other",
+          "text": "Parfait. Tu veux que je prépare quelque chose de spécial ?"
+        },
+        {
+          "from": "me",
+          "text": "Non, ne te fatigue pas, j'apporte le dessert."
+        },
+        {
+          "from": "other",
+          "text": "D'accord. À dimanche alors, je t'embrasse."
+        },
+        {
+          "from": "me",
+          "text": "À dimanche, bisous."
+        }
+      ]
+    }
+  ]
+}

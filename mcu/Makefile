@@ -118,7 +118,7 @@ TARGETS=mcu rtmptest
 # speech-server (docs/conception/SPEECH-SERVER/SPEC.md): its own objects stay
 # out of OBJS. The server reuses the WebSocket reactor, Abyss and the objects
 # it shares with the speech client, nothing from the conference engine.
-SPEECHOBJS=speechconfig.o allowlist.o tokenstore.o usage.o backendhealth.o backendprobe.o speechsession.o streaminghandler.o speechstatus.o controlhandler.o mistralrealtime.o asrsession.o pcmconverter.o mistralspeech.o ttssession.o compcheck.o mistralchat.o compsession.o
+SPEECHOBJS=speechconfig.o allowlist.o tokenstore.o usage.o backendhealth.o backendprobe.o speechsession.o streaminghandler.o speechstatus.o controlhandler.o mistralrealtime.o asrsession.o pcmconverter.o mistralspeech.o ttssession.o compcheck.o mistralchat.o compsession.o predfilter.o predsession.o
 SPEECHREUSEDOBJS=httpparser.o http.o websocketserver.o websocketconnection.o websockettransport.o xmlrpcserver.o ipaddress.o addressprofiles.o taskpool.o phrasesplitter.o mistralhttp.o
 OBJSSPEECH=$(SPEECHOBJS) $(SPEECHREUSEDOBJS) speechmain.o
 BUILDOBJSSPEECH=$(addprefix $(BUILD)/,$(OBJSSPEECH))
@@ -370,6 +370,11 @@ $(BUILD)/comp_prompt.inc: src/speech/comp_prompt.txt | $(BUILD)
 compsession.o: $(BUILD)/comp_prompt.inc
 compsession.o: CXXFLAGS += -I$(BUILD)
 
+$(BUILD)/pred_prompt.inc: src/speech/pred_prompt.txt | $(BUILD)
+	{ printf 'R"PROMPT('; cat $<; printf ')PROMPT"\n'; } > $@
+predsession.o: $(BUILD)/pred_prompt.inc
+predsession.o: CXXFLAGS += -I$(BUILD)
+
 # libswresample/libavutil par pkg-config, comme pour le mcu : un -lavutil nu
 # prend le ffmpeg du prefixe systeme (6.1 sur Debian/Ubuntu) alors que les objets
 # sont compiles avec les en-tetes de ffmpeg 9 — deux ABI dans un binaire.
@@ -462,7 +467,10 @@ check-transcoder: $(TESTBIN)
 check-speech-comp: $(TESTBIN)
 	./$(TESTBIN) --gtest_filter='DISABLED_SpeechCompReference*' --gtest_also_run_disabled_tests
 
-.PHONY: tests check check-ipv6 check-speech-comp check-ratecontrol check-senderbwe check-transcoder
+check-speech-pred: $(TESTBIN)
+	./$(TESTBIN) --gtest_filter='DISABLED_SpeechPredReference*' --gtest_also_run_disabled_tests
+
+.PHONY: tests check check-ipv6 check-speech-comp check-speech-pred check-ratecontrol check-senderbwe check-transcoder
 
 ############################################
 # Dependances generees automatiquement (headers -> objets)

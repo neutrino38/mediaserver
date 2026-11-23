@@ -3,9 +3,9 @@
 
 #include <string>
 
-enum class SpeechFunction { Asr = 0, Tts = 1, Comp = 2 };
+enum class SpeechFunction { Asr = 0, Tts = 1, Comp = 2, Pred = 3 };
 
-constexpr int SpeechFunctionCount = 3;
+constexpr int SpeechFunctionCount = 4;
 
 inline const char* SpeechFunctionName(SpeechFunction function)
 {
@@ -14,6 +14,7 @@ inline const char* SpeechFunctionName(SpeechFunction function)
 		case SpeechFunction::Asr:	return "asr";
 		case SpeechFunction::Tts:	return "tts";
 		case SpeechFunction::Comp:	return "comp";
+		case SpeechFunction::Pred:	return "pred";
 	}
 	return "?";
 }

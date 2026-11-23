@@ -160,8 +160,19 @@ TEST_F(SpeechControl, TheStatusHasTwoRenderings)
 	EXPECT_EQ("unknown", body["backend"]["mistral"]["state"]) << "probe never run";
 	EXPECT_EQ(20, body["sessions"]["tts"]["max"]);
 	EXPECT_EQ(0, body["sessions"]["asr"]["open"]);
+	EXPECT_EQ(0, body["sessions"]["pred"]["max"]);
+	EXPECT_EQ(0, body["sessions"]["pred"]["open"]);
+	EXPECT_EQ(0, body["backend"]["pred"]["discarded"]);
+	EXPECT_EQ(0, body["usage"]["predTokens"]);
+
+	usage.AddPredTokens("clinique-nord", 401);
+	EXPECT_EQ(401, json::parse(Http("127.0.0.1", port, "GET", "/status/general").body)["usage"]["byAccount"]["clinique-nord"]["predTokens"]);
 
 	const std::string text = Http("127.0.0.1", port, "GET", "/status/general?format=text").body;
 	EXPECT_NE(std::string::npos, text.find("speech-server"));
 	EXPECT_NE(std::string::npos, text.find("Tokens"));
+	EXPECT_NE(std::string::npos, text.find("Mistral pred"));
+	EXPECT_NE(std::string::npos, text.find("  pred           0 / 0 / 0"));
+	EXPECT_NE(std::string::npos, text.find("pred tokens"));
+	EXPECT_NE(std::string::npos, text.find("clinique-nord  0.0 / 0 / 0 / 401"));
 }

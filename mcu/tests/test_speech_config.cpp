@@ -40,8 +40,10 @@ TEST(SpeechConfig, AMinimalFileTakesEveryDefault)
 	EXPECT_FALSE(config->streamingSecure);
 	EXPECT_EQ("https://api.mistral.ai", config->mistralUrl);
 	EXPECT_EQ(10, config->mistralWorkers);
-	for (int i = 0; i < SpeechFunctionCount; ++i)
-		EXPECT_EQ(20, config->maxSessions[i]);
+	EXPECT_EQ(20, config->maxSessions[(int)SpeechFunction::Asr]);
+	EXPECT_EQ(20, config->maxSessions[(int)SpeechFunction::Tts]);
+	EXPECT_EQ(20, config->maxSessions[(int)SpeechFunction::Comp]);
+	EXPECT_EQ(0, config->maxSessions[(int)SpeechFunction::Pred]) << "pred is off until the operator turns it on";
 	EXPECT_EQ(60, config->idleSecs);
 	EXPECT_EQ(3600, config->maxSessionSecs);
 	EXPECT_TRUE(config->voices.empty());
@@ -50,6 +52,7 @@ TEST(SpeechConfig, AMinimalFileTakesEveryDefault)
 	EXPECT_EQ(30, config->asrPauseCloseSecs);
 	EXPECT_EQ("voxtral-mini-transcribe-realtime-3-0", config->asrModel);
 	EXPECT_EQ("mistral-small-latest", config->compModel);
+	EXPECT_EQ("mistral-small-latest", config->predModel);
 }
 
 TEST(SpeechConfig, TheSpecExampleIsAccepted)
@@ -59,11 +62,12 @@ TEST(SpeechConfig, TheSpecExampleIsAccepted)
 		"control": { "listen": "192.0.2.1", "port": 9300, "allow": ["10.0.0.0/8", "192.0.2.7"] },
 		"streaming": { "listen": "2001:db8::1", "port": 9301, "secure": true, "cert": "/c", "key": "/k" },
 		"mistral": { "url": "http://127.0.0.1:8080", "workers": 2 },
-		"limits": { "maxSessions": { "asr": 5, "tts": 6, "comp": 7 }, "idleSecs": 10, "maxSessionSecs": 100 },
+		"limits": { "maxSessions": { "asr": 5, "tts": 6, "comp": 7, "pred": 8 }, "idleSecs": 10, "maxSessionSecs": 100 },
 		"voices": [ { "alias": "fr-homme", "lang": "fr", "voiceId": "abc" } ],
 		"tts": { "phraseSilenceMs": 1000 },
 		"asr": { "model": "voxtral-next", "vad": true, "silenceMs": 900, "pauseCloseSecs": 20 },
-		"comp": { "model": "ministral-3b-latest" }
+		"comp": { "model": "ministral-3b-latest" },
+		"pred": { "model": "mistral-medium-latest" }
 	})", error);
 	ASSERT_TRUE(config) << error;
 
@@ -72,6 +76,7 @@ TEST(SpeechConfig, TheSpecExampleIsAccepted)
 	EXPECT_EQ("2001:db8::1", config->streamingListen.ToString());
 	EXPECT_TRUE(config->streamingSecure);
 	EXPECT_EQ(7, config->maxSessions[(int)SpeechFunction::Comp]);
+	EXPECT_EQ(8, config->maxSessions[(int)SpeechFunction::Pred]);
 	ASSERT_EQ(1u, config->voices.size());
 	EXPECT_EQ("abc", config->FindVoice("fr-homme")->voiceId);
 	EXPECT_EQ("fr-homme", config->DefaultVoice("fr")->alias);
@@ -79,6 +84,7 @@ TEST(SpeechConfig, TheSpecExampleIsAccepted)
 	EXPECT_TRUE(config->asrVad);
 	EXPECT_EQ("voxtral-next", config->asrModel);
 	EXPECT_EQ("ministral-3b-latest", config->compModel);
+	EXPECT_EQ("mistral-medium-latest", config->predModel);
 }
 
 TEST(SpeechConfig, AnUnknownKeyIsAnError)
@@ -87,6 +93,7 @@ TEST(SpeechConfig, AnUnknownKeyIsAnError)
 	ExpectRejected(R"({"control": {"allow": ["10.0.0.0/8"], "prot": 1}})", "unknown key 'control.prot'");
 	ExpectRejected(R"({"control": {"allow": ["10.0.0.0/8"]}, "limits": {"maxSessions": {"stt": 1}}})",
 		       "unknown key 'limits.maxSessions.stt'");
+	ExpectRejected(R"({"control": {"allow": ["10.0.0.0/8"]}, "pred": {"debounceMs": 500}})", "unknown key 'pred.debounceMs'");
 }
 
 TEST(SpeechConfig, TheAllowListIsMandatoryAndNotEmpty)
@@ -141,7 +148,7 @@ TEST(SpeechConfig, OnlyPortsAddressesTlsAndMistralNeedARestart)
 	std::string error;
 	auto base = Parse(Minimal, error);
 	auto voices = Parse(R"({"control": {"allow": ["10.0.0.0/8", "192.0.2.0/24"]},
-		"limits": {"idleSecs": 5}, "voices": [{"alias": "a", "lang": "fr", "voiceId": "x"}]})", error);
+		"limits": {"idleSecs": 5, "maxSessions": {"pred": 3}}, "pred": {"model": "m"}, "voices": [{"alias": "a", "lang": "fr", "voiceId": "x"}]})", error);
 	auto port = Parse(R"({"control": {"allow": ["10.0.0.0/8"]}, "streaming": {"port": 9500}})", error);
 	auto mistral = Parse(R"({"control": {"allow": ["10.0.0.0/8"]}, "mistral": {"workers": 8}})", error);
 	ASSERT_TRUE(base && voices && port && mistral);

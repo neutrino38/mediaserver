@@ -24,6 +24,12 @@ void UsageCounters::AddCompTokens(const std::string& account, uint64_t tokens)
 	accounts[account].compTokens += tokens;
 }
 
+void UsageCounters::AddPredTokens(const std::string& account, uint64_t tokens)
+{
+	std::lock_guard<std::mutex> lock(mutex);
+	accounts[account].predTokens += tokens;
+}
+
 UsageCounters::Usage UsageCounters::Total() const
 {
 	std::lock_guard<std::mutex> lock(mutex);
@@ -33,6 +39,7 @@ UsageCounters::Usage UsageCounters::Total() const
 		total.asrAudioMs += entry.second.asrAudioMs;
 		total.ttsChars += entry.second.ttsChars;
 		total.compTokens += entry.second.compTokens;
+		total.predTokens += entry.second.predTokens;
 	}
 	return total;
 }
