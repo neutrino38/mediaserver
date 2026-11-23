@@ -2,7 +2,7 @@ Name:      %name
 Version:   %version
 #Ne pas enlever le .ives a la fin de la release !
 #Cela est utilise par les scripts de recherche de package.
-Release:   4.ives%{?dist}
+Release:   1.ives%{?dist}
 Summary:   [IVeS] librairies partag꦳ pour asterisk de Fontventa.
 Vendor:    IVeS / Fontventa
 Group:     Applications/Internet
@@ -175,6 +175,11 @@ fi
 %license %{_defaultlicensedir}/mediaserver-speech-%{version}/LICENSE.md
 
 %changelog
+* Mon Nov 23 2026 Emmanuel BUU <emmanuel.buu@ives.fr>
+- version 1.20.0
+- speech-server : quatrieme fonction, pred, qui propose la suite d'un texte
+  en cours de frappe. Coupee par defaut (limits.maxSessions.pred = 0)
+
 * Sat Oct 24 2026 Emmanuel BUU <emmanuel.buu@ives.fr>
 - version 1.19.1, release 4
 - rtp : un EndpointSetRTPProperties n'efface plus les extensions d'en-tete
