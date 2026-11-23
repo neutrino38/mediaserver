@@ -1,12 +1,13 @@
 # speech-server : guide de l'exploitant
 
-`speech-server` rend trois services vocaux, calculés en ligne par Mistral AI :
+`speech-server` rend quatre services, calculés en ligne par Mistral AI :
 
 | Fonction | Ce qu'elle fait |
 |---|---|
 | `asr` | transforme la voix en texte, au fil de la parole |
 | `tts` | transforme le texte en voix, au fil de la frappe |
 | `comp` | corrige l'orthographe et la grammaire d'un texte avant qu'il soit dit |
+| `pred` | propose la suite d'un texte en cours de frappe. **Coupée par défaut** ([§8.6](#86-pred--proposer-la-suite-du-texte)) |
 
 Le serveur ne porte aucun modèle. Il tient les connexions, vérifie les
 jetons, convertit les formats audio et compte la consommation. Il est livré
@@ -215,7 +216,7 @@ Le fichier livré :
     "probeSecs": 30
   },
   "limits": {
-    "maxSessions": { "asr": 20, "tts": 20, "comp": 20 },
+    "maxSessions": { "asr": 20, "tts": 20, "comp": 20, "pred": 0 },
     "idleSecs": 60,
     "maxSessionSecs": 3600
   },
@@ -224,7 +225,8 @@ Le fichier livré :
   ],
   "tts":  { "model": "voxtral-mini-tts-3-0", "phraseSilenceMs": 1500 },
   "asr":  { "model": "voxtral-mini-transcribe-realtime-3-0", "vad": false, "silenceMs": 1500, "pauseCloseSecs": 30 },
-  "comp": { "model": "mistral-small-latest" }
+  "comp": { "model": "mistral-small-latest" },
+  "pred": { "model": "mistral-small-latest" }
 }
 ```
 
@@ -256,13 +258,14 @@ mediaserver.
 |---|---|---|---|
 | `mistral.url` | `https://api.mistral.ai` | URL `https://` ou `http://` | base des appels ; à changer seulement pour passer par un relais |
 | `mistral.probeSecs` | `30` | 0 à 3600 | période de la sonde de Mistral, en secondes : un `GET /v1/models` avec la clé. `0` coupe la sonde, et `backend.mistral.state` reste `unknown`. Voir [§9.2](#92-statusgeneral) |
-| `mistral.workers` | `10` | 1 à 64 | nombre d'appels Mistral simultanés (ouvertures `asr`, phrases `tts`, demandes `comp`). Au-delà, les demandes attendent leur tour : augmenter si plus de `workers` flux `tts` parlent en même temps |
+| `mistral.workers` | `10` | 1 à 64 | nombre d'appels Mistral simultanés (ouvertures `asr`, phrases `tts`, demandes `comp` et `pred`). Au-delà, les demandes attendent leur tour : augmenter si plus de `workers` flux `tts` parlent en même temps |
 
 **`limits`** — les bornes, qui bornent aussi la dépense.
 
 | Clé | Défaut | Valeurs | Rôle |
 |---|---|---|---|
 | `limits.maxSessions.asr` / `.tts` / `.comp` | `20` | 0 à 100000 | flux ouverts au plus, par fonction ; au-delà, l'ouverture reçoit 429. `0` désactive la fonction |
+| `limits.maxSessions.pred` | `0` | 0 à 100000 | même rôle pour `pred`. Le défaut `0` laisse la fonction coupée : pour l'activer, donner une borne. Lire d'abord [§8.6](#86-pred--proposer-la-suite-du-texte) : chaque texte en cours de frappe part chez Mistral |
 | `limits.idleSecs` | `60` | 1 à 86400 | un flux sans message du client pendant ce délai est fermé |
 | `limits.maxSessionSecs` | `3600` | 1 à 86400 | durée maximale d'un flux |
 
@@ -279,7 +282,7 @@ Sans aucune voix, les flux `tts` reçoivent 503. L'exemple livré utilise
 `en_paul_neutral`, une voix anglaise de Mistral qui prononce le français, en
 attendant la voix française d'IVèS.
 
-**`tts`, `asr`, `comp`** — réglages par fonction.
+**`tts`, `asr`, `comp`, `pred`** — réglages par fonction.
 
 | Clé | Défaut | Valeurs | Rôle |
 |---|---|---|---|
@@ -289,8 +292,14 @@ attendant la voix française d'IVèS.
 | `asr.pauseCloseSecs` | `30` | 1 à 55 | durée de pause après laquelle la session Mistral est fermée, puis rouverte à la reprise |
 | `asr.vad`, `asr.silenceMs` | `false`, `1500` | — | réservés : acceptés, sans effet dans cette version |
 | `comp.model` | `mistral-small-latest` | modèle Mistral | modèle de correction |
+| `pred.model` | `mistral-small-latest` | modèle Mistral | modèle de prédiction |
 
 Un flux garde le modèle en vigueur à son ouverture.
+
+**Piège.** Le fichier refuse toute clé inconnue. Un fichier qui porte
+`pred` ou `limits.maxSessions.pred` empêche donc de démarrer un
+`speech-server` plus ancien, qui ne connaît pas cette fonction. À retirer
+avant de revenir à une version antérieure.
 
 ### 4.3 Vérifier la configuration
 
@@ -329,7 +338,7 @@ pas** (`RestartPreventExitStatus=78`) : `systemctl status` affiche
 `status=78`, et il faut corriger puis `systemctl start`.
 
 **Au rechargement**, s'appliquent sans couper les flux : `control.allow`,
-`limits`, `voices`, `tts`, `asr`, `comp`. Les flux déjà ouverts gardent
+`limits`, `voices`, `tts`, `asr`, `comp`, `pred`. Les flux déjà ouverts gardent
 leurs réglages d'ouverture. Demandent un redémarrage : `control.listen`,
 `control.port`, `streaming.*`, `mistral.*` — le journal signale un tel
 changement en attente. Un fichier invalide au rechargement est **ignoré en
@@ -402,7 +411,7 @@ curl -s -X POST http://speech.example.net:9200/control/token \
 
 | Champ | Obligatoire | Règle |
 |---|---|---|
-| `function` | oui | `asr`, `tts` ou `comp` |
+| `function` | oui | `asr`, `tts`, `comp` ou `pred` |
 | `ttl` | non | durée de validité en secondes, 1 à 3600 ; défaut 3600 |
 | `account` | non | étiquette libre, 1 à 64 caractères `[A-Za-z0-9._-]` (un client, un service). Elle ventile la consommation dans `/status/general` et le journal. Absente : `"-"` |
 
@@ -455,7 +464,7 @@ wss://speech.example.net:9201/streaming/<fonction>/<jeton>?<paramètres>
 
 | Paramètre | Fonction | Défaut | Rôle |
 |---|---|---|---|
-| `lang` | toutes | `fr` | langue (code court). Pour `tts`, choisit la voix par défaut ; pour `comp`, la langue de correction ; pour `asr`, la langue imposée à Mistral, en deux lettres seulement (`fr`, `en`) |
+| `lang` | toutes | `fr` | langue (code court). Pour `tts`, choisit la voix par défaut ; pour `comp`, la langue de correction ; pour `pred`, la langue des suggestions ; pour `asr`, la langue imposée à Mistral, en deux lettres seulement (`fr`, `en`) |
 | `voice` | `tts` | première voix de `lang` | alias de voix (voir `GET /control/voices`) |
 | `delay` | `asr` | `1000` | délai de transcription en ms, de 80 à 1200, ou 2400 exactement (seules valeurs que Mistral accepte) : plus court, le texte arrive plus vite ; plus long, il est plus juste |
 
@@ -469,7 +478,7 @@ Réponse HTTP avant l'ouverture :
 | 400 | paramètre inconnu ou répété, langue ou voix non servie, langue de plus de deux lettres pour `asr`, `delay` hors bornes |
 | 403 | jeton inconnu, expiré, déjà consommé, ou d'une autre fonction |
 | 404 | chemin mal formé, ou fonction inconnue |
-| 429 | `limits.maxSessions` atteint pour cette fonction |
+| 429 | `limits.maxSessions` atteint pour cette fonction. Toujours le cas pour `pred` tant que sa borne vaut `0` |
 | 503 | fonction non servie, ou `tts` sans voix configurée |
 | 500 | erreur interne |
 
@@ -642,7 +651,86 @@ ponctuation ou 0,8 s sans frappe (jamais le mot en cours) ; sans
 changement, envoyer le texte tout de suite ; avec des changements, les
 proposer à l'utilisateur et n'envoyer qu'après sa validation.
 
-### 8.6 Exemple de bout en bout
+### 8.6 `pred` — proposer la suite du texte
+
+`pred` propose la suite de la phrase à une personne qui tape. Comme `comp`,
+elle est sans état : chaque demande est indépendante.
+
+**Avant de l'activer.** `pred` est coupée à l'installation
+(`limits.maxSessions.pred` vaut `0`). Une fois activée, chaque demande
+envoie chez Mistral AI le texte en cours de frappe et les dernières paroles
+de l'interlocuteur. Elle coûte environ 600 tokens, et un message tapé
+demande environ trois demandes. L'application doit en informer
+l'utilisateur.
+
+**Le client envoie** le texte en cours, jusqu'au curseur, et les derniers
+tours du dialogue :
+
+```json
+{ "type": "predict", "id": 12,
+  "dialog": [
+    { "from": "me",    "text": "Bonjour, je voudrais un rendez-vous." },
+    { "from": "other", "text": "Oui, pour quel jour ?" }
+  ],
+  "text": "Plutôt mar" }
+```
+
+| Champ | Règle |
+|---|---|
+| `id` | obligatoire, nombre ou chaîne choisi par le client ; repris dans la réponse |
+| `text` | obligatoire, au plus 500 caractères ; peut être vide. Si le texte est plus long, envoyer sa fin |
+| `dialog` | facultatif, 4 tours au plus, du plus ancien au plus récent. Deux tours suffisent |
+| `dialog[].from` | `me` (la personne qui tape) ou `other` (son interlocuteur) |
+| `dialog[].text` | au plus 500 caractères |
+
+**Le serveur répond** :
+
+```json
+{ "type": "predicted", "id": 12, "replace": 3,
+  "suggestions": ["mardi matin", "mardi après-midi", "mardi"] }
+```
+
+- `suggestions` : 0 à 4 suites, la plus probable d'abord, de 1 à 5 mots
+  chacune. Une liste vide n'est pas une erreur ;
+- `replace` : le nombre d'unités UTF-16 (celles des chaînes JavaScript) à
+  retirer à la fin de `text` avant d'insérer la suggestion. C'est la
+  longueur du mot en cours. Il vaut 0 quand `text` est vide ou finit par
+  un blanc.
+
+Dans l'exemple, le client retire « mar » et insère « mardi matin » : le
+texte devient « Plutôt mardi matin ». Une suggestion reprend toujours les
+caractères du mot en cours tels qu'ils sont tapés.
+
+Une demande est traitée à la fois ; une seconde attend ; une troisième
+remplace celle qui attend, qui reçoit
+`{"type":"error","id":…,"reason":"superseded","fatal":false}`.
+
+Erreurs non fatales, avec l'`id` de la demande quand il est lisible :
+
+| `reason` | Sens |
+|---|---|
+| `predict needs an id, number or string` | `id` absent ou mal typé |
+| `text must be a string` | `text` absent ou mal typé |
+| `invalid dialog` | `dialog` n'est pas une liste de tours valides |
+| `too long` | plus de 500 caractères, ou plus de 4 tours |
+| `superseded` | demande remplacée par une plus récente |
+| `backend unavailable` | Mistral en échec |
+| `unreadable answer` | réponse du modèle inexploitable |
+
+Sur une erreur, le client n'affiche rien et la frappe continue.
+
+Usage recommandé côté client :
+
+- demander après 0,5 s sans frappe, juste après une suggestion acceptée,
+  et quand l'interlocuteur finit de parler alors que le texte est vide ;
+- laisser l'utilisateur accepter le début d'une suggestion, mot par mot :
+  la suggestion entière est rarement juste ;
+- ignorer une réponse dont l'`id` n'est pas celui de la dernière demande,
+  ou qui arrive après une nouvelle frappe ;
+- traiter un texte accepté comme un texte tapé : il passe par `comp` comme
+  le reste.
+
+### 8.7 Exemple de bout en bout
 
 ```sh
 # 1. Le serveur d'application obtient un jeton
@@ -683,12 +771,12 @@ curl -s 'http://127.0.0.1:9200/status/general?format=text'  # lecture humaine
 | Bloc | Contenu |
 |---|---|
 | `server` | `product`, `version`, `pid`, `startedAt`, `uptimeSecs` |
-| `backend` | `apiKey` (`present`/`absent`, jamais la clé) ; `mistral` : la dernière réponse de la sonde (`state` `up`, `down` ou `unknown`, `reason`, `checkedAt`) ; puis par service Mistral (`asr`, `tts`, `comp`) : `lastSuccess`, `lastFailure`, `lastError`, `discarded` (réponses de correction écartées car inexploitables) |
+| `backend` | `apiKey` (`present`/`absent`, jamais la clé) ; `mistral` : la dernière réponse de la sonde (`state` `up`, `down` ou `unknown`, `reason`, `checkedAt`) ; puis par service Mistral (`asr`, `tts`, `comp`, `pred`) : `lastSuccess`, `lastFailure`, `lastError`, `discarded` (réponses de correction ou de prédiction écartées car inexploitables) |
 | `sessions` | par fonction : `open` (ouverts), `max` (borne configurée), `refused` (refus 429 cumulés) |
 | `tokens` | `live` (valides, pas encore utilisés), `issued`, `consumed`, `expiredUnused` |
-| `usage` | depuis le démarrage : `asrAudioSecs` (secondes d'audio transcrites), `ttsChars` (caractères synthétisés), `compTokens` (tokens de correction), puis le même détail par compte dans `usage.byAccount` |
+| `usage` | depuis le démarrage : `asrAudioSecs` (secondes d'audio transcrites), `ttsChars` (caractères synthétisés), `compTokens` (tokens de correction), `predTokens` (tokens de prédiction), puis le même détail par compte dans `usage.byAccount` |
 
-Les trois unités de `usage` sont celles de la facturation Mistral : le coût
+Les unités de `usage` sont celles de la facturation Mistral : le coût
 s'en déduit directement. Les compteurs repartent de zéro à chaque
 redémarrage ; pour un suivi dans la durée, relever `/status/general`
 périodiquement.

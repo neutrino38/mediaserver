@@ -84,8 +84,8 @@ The resulting binaries are `bin/debug/mcu` and `bin/debug/speech-server`.
 
 ### speech-server
 
-`speech-server` is a separate binary: speech recognition, speech synthesis
-and text correction, computed online by Mistral AI. It needs two more
+`speech-server` is a separate binary: speech recognition, speech synthesis,
+text correction and text prediction, computed online by Mistral AI. It needs two more
 development packages, installed by `./install.ksh prereq`: libcurl and the
 nlohmann JSON headers (`json-devel` from EPEL, `nlohmann-json3-dev` on
 Debian). To rebuild it alone:
@@ -101,6 +101,13 @@ prompt is also checked against the real Mistral, by hand, with a key:
 
 ```sh
 MISTRAL_API_KEY_FILE=~/.config/mistral/api.key make -C mcu check-speech-comp
+```
+
+The prediction prompt has the same kind of check, on the dialogs of
+`mcu/tests/fixtures/speech/pred/dialogs.json`:
+
+```sh
+MISTRAL_API_KEY_FILE=~/.config/mistral/api.key make -C mcu check-speech-pred
 ```
 
 Installation, configuration and API: `docs/SPEECH-SERVER.md`. Design:

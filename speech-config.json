@@ -16,7 +16,7 @@
     "workers": 10
   },
   "limits": {
-    "maxSessions": { "asr": 20, "tts": 20, "comp": 20 },
+    "maxSessions": { "asr": 20, "tts": 20, "comp": 20, "pred": 0 },
     "idleSecs": 60,
     "maxSessionSecs": 3600
   },
@@ -25,5 +25,6 @@
   ],
   "tts":  { "model": "voxtral-mini-tts-3-0", "phraseSilenceMs": 1500 },
   "asr":  { "model": "voxtral-mini-transcribe-realtime-3-0", "vad": false, "silenceMs": 1500, "pauseCloseSecs": 30 },
-  "comp": { "model": "mistral-small-latest" }
+  "comp": { "model": "mistral-small-latest" },
+  "pred": { "model": "mistral-small-latest" }
 }
