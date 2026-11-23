@@ -1,8 +1,8 @@
 # Prédiction de texte dans `speech-server` (`pred`)
 
-> Statut : **lots 0 à 2 faits, documentation de l'exploitant écrite**.
-> Restent la version (§12, point 1) et l'essai réel (§11).
-> Branche : `feat/text-prediction`. Version cible : à fixer (§12).
+> Statut : **lots 0 à 3 faits**. Reste le lot 4 : le client et l'essai
+> réel (§11).
+> Branche : `feat/text-prediction`. Version cible : 1.20.0.
 > Cette SPEC complète la
 > [SPEC speech-server](../SPEECH-SERVER/SPEC.md), dont elle reprend les
 > règles : jetons, flux WebSocket, configuration, compteurs. Le calcul reste
@@ -356,7 +356,7 @@ comptent dans `mistral.workers`.
   `backend.mistral` : les rubriques `pred` ne le touchent pas.
 - `PredSession` reprend de `CompSession` la file « une demande en cours,
   une en attente ». Ce sont une quarantaine de lignes semblables dans deux
-  classes. `CompSession` n'est pas modifiée par ce chantier (§12, point 3).
+  classes. `CompSession` n'est pas modifiée par ce chantier (§12, point 2).
 - `MistralChat` borne la réponse à 300 tokens : 4 suites de 5 mots tiennent
   largement.
 
@@ -369,7 +369,7 @@ Chaque lot compile et passe `make check`.
 | 0 | la sonde | fait (§4) |
 | 1 | la fonction : §8.2 en entier, avec une première consigne, et les tests du §10.1 | fait : un `speech-server` qui sert `pred` quand on l'active |
 | 2 | la consigne : la retravailler sur le corpus (suites courtes et longues), test de référence du §10.2 | fait : consigne et seuil du test fixés |
-| 3 | la livraison : `docs/SPEECH-SERVER.md`, fichier de configuration livré, `README`, version | fait, sauf la version (§12, point 1) et le paquet `mediaserver-speech` |
+| 3 | la livraison : `docs/SPEECH-SERVER.md`, fichier de configuration livré, `README`, version | fait : version 1.20.0 |
 | 4 | le client et l'essai réel (§11) | hors de ce dépôt |
 
 ## 10. Tests
@@ -421,24 +421,22 @@ Le client compte les suggestions affichées et les suggestions acceptées
 
 Critère d'arrêt, fixé avant l'essai : si moins d'une demande sur cinq
 conduit à une suggestion acceptée après deux semaines d'usage, la fonction
-est retirée. Le seuil est à confirmer (§12, point 2).
+est retirée. Le seuil est à confirmer (§12, point 1).
 
 ## 12. Questions ouvertes
 
-1. **La version cible.** Le lot 3 la fixe dans `install.ksh`,
-   `mcu/include/version.h` et `mcumediaserver.spec`.
-2. **Le seuil du critère d'arrêt** (§11) : une sur cinq, deux semaines.
+1. **Le seuil du critère d'arrêt** (§11) : une sur cinq, deux semaines.
    Proposition, à confirmer avant l'essai.
-3. **La file commune à `comp` et `pred`** (§8.3). Deux voies : la recopier
+2. **La file commune à `comp` et `pred`** (§8.3). Deux voies : la recopier
    dans `PredSession`, ou l'extraire dans une classe partagée, ce qui
    modifie `CompSession`. Recommandation : la recopier au lot 1, pour ne
    pas toucher à `comp` ; l'extraire si une troisième fonction en a besoin.
-4. **La latence** : 0,8 s en médiane. Acceptable sur une pause, à juger à
+3. **La latence** : 0,8 s en médiane. Acceptable sur une pause, à juger à
    l'essai. Pistes non mesurées : 3 suggestions au lieu de 4, suites plus
    courtes.
-5. **Les clients visés.** Sur un téléphone, le clavier prédit déjà le mot
+4. **Les clients visés.** Sur un téléphone, le clavier prédit déjà le mot
    suivant. `pred` y garde un avantage : elle connaît le dialogue.
-6. **La ponctuation collée.** Une bulle qui finit par « Bonjour, » sans
+5. **La ponctuation collée.** Une bulle qui finit par « Bonjour, » sans
    blanc a pour mot en cours « Bonjour, ». Le modèle ne reprend pas ce mot
    au début de ses suites : le garde-fou 3 du §5.4 les jette toutes, et la
    liste revient vide (constaté sur le vrai Mistral). Or une pause juste
