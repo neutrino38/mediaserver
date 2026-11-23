@@ -10,6 +10,8 @@ namespace
 {
 
 const char* const Blanks = " \t\r\n";
+// What ends a word: after it, the next word is a new one.
+const char* const EndMarks = ",.;:!?";
 
 size_t CharLength(unsigned char lead)
 {
@@ -78,6 +80,9 @@ PredFilter::Result PredFilter::Apply(const std::string& text, const std::string&
 	const size_t start = WordStart(text);
 	const std::string typing = text.substr(start);
 	const std::string foldedTyping = Fold(typing);
+	const size_t endMark = typing.find_last_not_of(EndMarks) + 1;
+	const bool typingIsOver = endMark < typing.size();
+	const std::string foldedStem = foldedTyping.substr(0, endMark);
 	std::vector<std::string> finished = Words(Fold(text.substr(0, start)));
 
 	std::set<std::string> seen;
@@ -101,15 +106,28 @@ PredFilter::Result PredFilter::Apply(const std::string& text, const std::string&
 			}
 		}
 
+		size_t maxWords = MaxWords;
 		if (!typing.empty())
 		{
-			if (words.empty() || Fold(words[0]).rfind(foldedTyping, 0) != 0)
+			if (!words.empty() && Fold(words[0]).rfind(foldedTyping, 0) == 0)
+				words[0].replace(0, typing.size(), typing);
+			else if (typingIsOver)
+			{
+				// "Bonjour," is a finished word: the model goes on with the
+				// next one, and the suggestion still has to start with it.
+				if (!words.empty() && !foldedStem.empty() && Fold(words[0]) == foldedStem)
+					words.erase(words.begin());
+				if (words.empty())
+					continue;
+				words.insert(words.begin(), typing);
+				++maxWords;
+			}
+			else
 				continue;
-			words[0].replace(0, typing.size(), typing);
 		}
 
-		if (words.size() > MaxWords)
-			words.resize(MaxWords);
+		if (words.size() > maxWords)
+			words.resize(maxWords);
 
 		std::string suggestion;
 		for (const std::string& word : words)

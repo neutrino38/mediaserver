@@ -701,6 +701,12 @@ Dans l'exemple, le client retire « mar » et insère « mardi matin » : le
 texte devient « Plutôt mardi matin ». Une suggestion reprend toujours les
 caractères du mot en cours tels qu'ils sont tapés.
 
+Un mot suivi d'une ponctuation sans blanc est traité de la même façon.
+Après « Bonjour, », le serveur rend par exemple « Bonjour, je voudrais »
+avec `replace` à 8. Ce premier mot s'ajoute aux 5 mots de la suite. Le
+client peut masquer à l'affichage le début déjà tapé : `replace` donne sa
+longueur.
+
 Une demande est traitée à la fois ; une seconde attend ; une troisième
 remplace celle qui attend, qui reçoit
 `{"type":"error","id":…,"reason":"superseded","fatal":false}`.

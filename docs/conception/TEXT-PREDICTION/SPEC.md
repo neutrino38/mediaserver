@@ -243,7 +243,24 @@ avant d'en tirer quoi que ce soit :
    « Parce que » ;
 4. une suite est coupée à 5 mots, et à la première fin de ligne ;
 5. les suites vides et les doublons (casse ignorée) sont retirés ;
-6. il reste au plus 4 suites.
+6. il reste au plus 4 suites ;
+7. exception au point 3 : un mot en cours qui finit par `,` `.` `;` `:`
+   `!` ou `?` est un mot terminé. Le modèle continue alors avec le mot
+   suivant. Le serveur garde la suite et la fait précéder du mot en cours
+   et d'un blanc. Exemple : après « Bonjour, », le modèle rend « je
+   voudrais » ; le serveur rend « Bonjour, je voudrais », avec `replace` à
+   8. Ce mot ne compte pas dans les 5 mots du point 4. Si la suite répète
+   le mot sans sa ponctuation (« Bonjour je voudrais »), le serveur ne le
+   garde qu'une fois.
+
+Sans le point 7, une pause après une virgule ou un point ne donnait aucune
+suggestion : le point 3 jetait toutes les suites. Or cette pause est
+fréquente. Le contrat du §5.3 ne change pas : le client retire `replace`
+unités et insère la suggestion. Un client peut masquer à l'affichage le
+début déjà tapé : `replace` donne sa longueur.
+
+Une apostrophe ou un trait d'union ne terminent pas un mot : « l' » se
+complète en « l'envoi » par le point 3.
 
 Ces garde-fous servent aussi contre un détournement : le texte de
 l'interlocuteur entre dans la consigne, et une phrase dite peut tenter de
@@ -379,7 +396,7 @@ Chaque lot compile et passe `make check`.
 Avec le faux Mistral HTTP (`mcu/tests/fake_mistral_http.h`) :
 
 - `PredFilter` : `replace` sur bulle vide, bulle finie par un blanc, mot en
-  cours, caractères hors du plan de base (2 unités UTF-16) ; chacun des six
+  cours, caractères hors du plan de base (2 unités UTF-16) ; chacun des sept
   garde-fous du §5.4, avec un cas qui échoue si le garde-fou est retiré ;
 - `PredSession` : demande et réponse ; `dialog` absent ; chaque erreur du
   §5.6 ; remplacement de la demande en attente ; réponse du modèle mal
@@ -436,13 +453,3 @@ est retirée. Le seuil est à confirmer (§12, point 1).
    courtes.
 4. **Les clients visés.** Sur un téléphone, le clavier prédit déjà le mot
    suivant. `pred` y garde un avantage : elle connaît le dialogue.
-5. **La ponctuation collée.** Une bulle qui finit par « Bonjour, » sans
-   blanc a pour mot en cours « Bonjour, ». Le modèle ne reprend pas ce mot
-   au début de ses suites : le garde-fou 3 du §5.4 les jette toutes, et la
-   liste revient vide (constaté sur le vrai Mistral). Or une pause juste
-   après une virgule ou un point est fréquente. Trois voies : le client
-   n'envoie pas de demande dans ce cas ; le client ajoute le blanc avant de
-   demander ; le serveur garde la suite et la fait précéder du mot en cours
-   et d'un blanc (« Bonjour, je voudrais », `replace` à 8).
-   Recommandation : la troisième, car elle ne change pas le contrat du
-   §5.3 et ne demande rien au client. À trancher avant d'écrire le client.

@@ -90,6 +90,23 @@ TEST(SpeechPredFilter, TheTypedCharactersAreKeptAsTyped)
 	EXPECT_EQ(Strings({"Était là"}), Filter("Ét", {"était là"}));
 }
 
+TEST(SpeechPredFilter, AWordEndedByPunctuationIsKeptInFrontOfWhatFollows)
+{
+	EXPECT_EQ(8u, PredFilter::Replace("Bonjour,"));
+	EXPECT_EQ(Strings({"Bonjour, je voudrais", "Bonjour, madame"}), Filter("Bonjour,", {"je voudrais", "Bonjour, madame"}));
+	EXPECT_EQ(Strings({"merci. Bonne journée"}), Filter("Oui merci.", {"Bonne journée"}));
+	EXPECT_EQ(Strings({"? Je peux venir"}), Filter("Demain ?", {"Je peux venir"}));
+	// The model may repeat the word without its punctuation.
+	EXPECT_EQ(Strings({"Bonjour, je voudrais"}), Filter("Bonjour,", {"bonjour je voudrais"}));
+	// The word typed does not count in the five words.
+	EXPECT_EQ(Strings({"Bonjour, un deux trois quatre cinq"}), Filter("Bonjour,", {"un deux trois quatre cinq six"}));
+	// Nothing after the word: nothing to suggest.
+	EXPECT_TRUE(Filter("Bonjour,", {"Bonjour", ""}).empty());
+	// An apostrophe or a hyphen does not end a word.
+	EXPECT_TRUE(Filter("Est-ce que l'", {"envoi est parti"}).empty());
+	EXPECT_EQ(Strings({"l'envoi est parti"}), Filter("Est-ce que l'", {"l'envoi est parti"}));
+}
+
 TEST(SpeechPredFilter, ASuggestionIsCutAtFiveWordsAndAtTheFirstLine)
 {
 	EXPECT_EQ(Strings({"un deux trois quatre cinq"}), Filter("", {"un deux trois quatre cinq six sept"}));
