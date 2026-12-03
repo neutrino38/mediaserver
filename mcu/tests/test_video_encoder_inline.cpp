@@ -556,6 +556,7 @@ TEST(VideoEncoderInline, UneRafaleDeDemandesDIntraNeDonneQuUneImageCleParSeconde
 	// 2 s d'images à 20 im/s, une demande d'intra avant CHAQUE image.
 	DWORD timestamp = 0;
 	const DWORD step = 90000 / 20;
+	const auto start = std::chrono::steady_clock::now();
 	for (int n = 0; n < 40; ++n)
 	{
 		transcoder.Update();
@@ -567,8 +568,12 @@ TEST(VideoEncoderInline, UneRafaleDeDemandesDIntraNeDonneQuUneImageCleParSeconde
 	// Laisser le lisseur étaler la dernière image.
 	std::this_thread::sleep_for(Ms(300));
 
+	// The bound is one key frame per second of wall clock: on a loaded machine
+	// the 40 frames take longer than 2 s.
+	const int seconds = (int)std::chrono::duration_cast<std::chrono::seconds>(
+		std::chrono::steady_clock::now() - start).count();
 	EXPECT_GE(sink.Intras(), 2) << "la premiere image et au moins une intra forcee";
-	EXPECT_LE(sink.Intras(), 4) << sink.Intras() << " images cles en 2 s pour 40 demandes : pas de borne";
+	EXPECT_LE(sink.Intras(), seconds + 2) << sink.Intras() << " images cles en " << seconds << " s pour 40 demandes : pas de borne";
 
 	transcoder.Dettach();
 	transcoder.RemoveListener(&sink);

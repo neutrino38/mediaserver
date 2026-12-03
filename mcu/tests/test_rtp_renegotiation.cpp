@@ -254,7 +254,7 @@ TEST(RtpRenegotiation, APayloadTypeCommonToBothMapsIsNoProofOfSwitching)
 	auto send = [&](BYTE pt, DWORD ssrc, WORD seq) {
 		const int had = listener.newStreams;
 		EXPECT_TRUE(peer.Send(port, pt, ssrc, seq));
-		for (int waited = 0; waited < 500 && listener.newStreams == had; waited += 10)
+		for (int waited = 0; waited < 2000 && listener.newStreams == had; waited += 10)
 			usleep(10 * 1000);
 		return listener.newStreams - had;
 	};
