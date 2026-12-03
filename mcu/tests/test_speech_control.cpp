@@ -68,8 +68,8 @@ protected:
 	int port = 0;
 };
 
-const char* Allowed = R"({"control": {"allow": ["127.0.0.0/8"]},
-	"voices": [{"alias": "fr-homme", "lang": "fr", "voiceId": "v-123"}]})";
+const char* Allowed = "[control]\nallow = [\"127.0.0.0/8\"]\n"
+	"[[voices]]\nalias = \"fr-homme\"\nlang = \"fr\"\nvoice_id = \"v-123\"\n";
 
 }
 
@@ -90,7 +90,7 @@ TEST_F(SpeechControl, AnAllowedAddressGetsAToken)
 
 TEST_F(SpeechControl, AnAddressOutsideTheListGets403Everywhere)
 {
-	Start(R"({"control": {"allow": ["10.0.0.0/8"]}})");
+	Start("[control]\nallow = [\"10.0.0.0/8\"]\n");
 
 	EXPECT_EQ(403, Token(R"({"function": "tts"})").status);
 	EXPECT_EQ(403, Http("127.0.0.1", port, "GET", "/control/voices").status);

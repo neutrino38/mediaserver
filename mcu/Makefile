@@ -119,7 +119,7 @@ TARGETS=mcu rtmptest
 # out of OBJS. The server reuses the WebSocket reactor, Abyss and the objects
 # it shares with the speech client, nothing from the conference engine.
 SPEECHOBJS=speechconfig.o allowlist.o tokenstore.o usage.o backendhealth.o backendprobe.o speechsession.o streaminghandler.o speechstatus.o controlhandler.o mistralrealtime.o asrsession.o pcmconverter.o mistralspeech.o ttssession.o compcheck.o mistralchat.o compsession.o predfilter.o predsession.o
-SPEECHREUSEDOBJS=httpparser.o http.o websocketserver.o websocketconnection.o websockettransport.o xmlrpcserver.o ipaddress.o addressprofiles.o taskpool.o phrasesplitter.o mistralhttp.o
+SPEECHREUSEDOBJS=httpparser.o http.o websocketserver.o websocketconnection.o websockettransport.o xmlrpcserver.o ipaddress.o addressprofiles.o taskpool.o phrasesplitter.o mistralhttp.o configfile.o
 OBJSSPEECH=$(SPEECHOBJS) $(SPEECHREUSEDOBJS) speechmain.o
 BUILDOBJSSPEECH=$(addprefix $(BUILD)/,$(OBJSSPEECH))
 TARGETS+=speech-server
@@ -431,6 +431,7 @@ $(TESTBIN): $(OBJS) $(SPEECHOBJS) $(TESTSRCS) $(MEDKITLIB) | $(BUILD)
 		-DSPEECH_SERVER_BIN='"$(abspath $(BIN)/speech-server)"' \
 		-DSPEECH_FIXTURES_DIR='"$(abspath tests/fixtures/speech)"' \
 		-DMEDIASERVER_TOML_EXAMPLE='"$(abspath ../mediaserver.toml)"' \
+		-DSPEECH_SERVER_TOML_EXAMPLE='"$(abspath ../speech-server.toml)"' \
 		$(TESTSRCS) $(BUILDOBJSTEST) \
 		-o $(TESTBIN) $(LDFLAGS) -lcurl $(VADLD) $(GTEST_LIBS)
 

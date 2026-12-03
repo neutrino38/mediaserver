@@ -48,9 +48,9 @@ public:
 	int closeCode = 0;
 };
 
-const char* BaseConfig = R"({"control": {"allow": ["127.0.0.0/8"]},
-	"limits": {"maxSessions": {"asr": 1}},
-	"voices": [{"alias": "fr-homme", "lang": "fr", "voiceId": "v-1"}]})";
+const char* BaseConfig = "[control]\nallow = [\"127.0.0.0/8\"]\n"
+	"[limits]\nmax_sessions = { asr = 1 }\n"
+	"[[voices]]\nalias = \"fr-homme\"\nlang = \"fr\"\nvoice_id = \"v-1\"\n";
 
 class SpeechStreaming : public ::testing::Test
 {
@@ -158,7 +158,7 @@ TEST_F(SpeechStreaming, ATokenServesOneStreamOnly)
 
 TEST_F(SpeechStreaming, TtsWithoutAnyVoiceIs503)
 {
-	Start(R"({"control": {"allow": ["127.0.0.0/8"]}})");
+	Start("[control]\nallow = [\"127.0.0.0/8\"]\n");
 
 	WsClient client;
 	EXPECT_EQ(503, Open(client, "/streaming/tts/" + Token(SpeechFunction::Tts)));
@@ -180,7 +180,7 @@ TEST_F(SpeechStreaming, TheSessionLimitAnswers429AndKeepsTheToken)
 
 TEST_F(SpeechStreaming, AnIdleStreamIsClosedWith1000)
 {
-	Start(R"({"control": {"allow": ["127.0.0.0/8"]}, "limits": {"idleSecs": 1}})");
+	Start("[control]\nallow = [\"127.0.0.0/8\"]\n[limits]\nidle_secs = 1\n");
 
 	WsClient client;
 	ASSERT_EQ(101, Open(client, "/streaming/comp/" + Token(SpeechFunction::Comp)));
@@ -210,7 +210,7 @@ TEST(SpeechSessionLimits, AnInstantReadBeforeTheLastActivityIsNotIdleness)
 	std::string error;
 	SpeechSession::Params params;
 	params.function = SpeechFunction::Comp;
-	params.config = SpeechConfig::Parse(R"({"control": {"allow": ["127.0.0.0/8"]}})", error);
+	params.config = SpeechConfig::Parse("[control]\nallow = [\"127.0.0.0/8\"]\n", error);
 	ASSERT_TRUE(params.config) << error;
 	auto session = std::make_shared<PingSession>(params);
 
@@ -289,9 +289,9 @@ TEST_F(SpeechStreaming, AReloadedVoiceServesTheNextStreamAndSparesTheOpenOne)
 	ASSERT_EQ("ready", json::parse(open.ReadText())["type"]);
 
 	std::string error;
-	config->Set(SpeechConfig::Parse(R"({"control": {"allow": ["127.0.0.0/8"]},
-		"voices": [{"alias": "fr-homme", "lang": "fr", "voiceId": "v-1"},
-		           {"alias": "en-paul", "lang": "en", "voiceId": "en_paul_neutral"}]})", error));
+	config->Set(SpeechConfig::Parse("[control]\nallow = [\"127.0.0.0/8\"]\n"
+		"[[voices]]\nalias = \"fr-homme\"\nlang = \"fr\"\nvoice_id = \"v-1\"\n"
+		"[[voices]]\nalias = \"en-paul\"\nlang = \"en\"\nvoice_id = \"en_paul_neutral\"\n", error));
 
 	WsClient next;
 	EXPECT_EQ(101, Open(next, "/streaming/tts/" + Token(SpeechFunction::Tts) + "?voice=en-paul"));

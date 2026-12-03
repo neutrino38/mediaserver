@@ -71,7 +71,7 @@ chmod 750 $RPM_BUILD_ROOT/opt/ives/bin/mediaserver
 cp bin/debug/speech-server $RPM_BUILD_ROOT/opt/ives/bin/speech-server
 chmod 755 $RPM_BUILD_ROOT/opt/ives/bin/speech-server
 cp speech-server.service $RPM_BUILD_ROOT%{_unitdir}/speech-server.service
-cp speech-config.json $RPM_BUILD_ROOT/etc/mediaserver/speech-config.json
+cp speech-server.toml $RPM_BUILD_ROOT/etc/mediaserver/speech-server.toml
 mkdir -p $RPM_BUILD_ROOT/etc/logrotate.d
 cp speech-server.logrotate $RPM_BUILD_ROOT/etc/logrotate.d/speech-server
 mkdir -p $RPM_BUILD_ROOT%{_defaultlicensedir}/mediaserver-speech-%{version}
@@ -169,7 +169,7 @@ fi
 /opt/ives/bin/speech-server
 %{_unitdir}/speech-server.service
 %dir /etc/mediaserver
-%attr(0640,root,speech) %config(noreplace) /etc/mediaserver/speech-config.json
+%attr(0640,root,speech) %config(noreplace) /etc/mediaserver/speech-server.toml
 %config(noreplace) /etc/logrotate.d/speech-server
 %license %{_defaultlicensedir}/mediaserver-speech-%{version}/LICENSE.md
 

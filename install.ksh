@@ -335,7 +335,7 @@ function create_deb_speech
 	install -D -m 755 bin/debug/speech-server  "$PKGROOT/opt/ives/bin/speech-server"
 	install -D -m 644 speech-server.service    "$PKGROOT/lib/systemd/system/speech-server.service"
 	# Modele seulement : postinst le pose dans /etc/mediaserver (config_noreplace).
-	install -D -m 644 speech-config.json       "$PKGROOT/usr/share/$SPEECHPKG/speech-config.json"
+	install -D -m 644 speech-server.toml       "$PKGROOT/usr/share/$SPEECHPKG/speech-server.toml"
 	install -D -m 644 speech-server.logrotate  "$PKGROOT/etc/logrotate.d/speech-server"
 	install -D -m 644 LICENSE.md               "$PKGROOT/usr/share/doc/$SPEECHPKG/LICENSE.md"
 
@@ -357,7 +357,7 @@ Description: IVeS speech-server (ASR, TTS et correction de texte par Mistral AI)
  vocale, synthese vocale et correction de texte.
 EOF
 
-	# speech-config.json n'y est plus : voir deb_config_noreplace_sh.
+	# speech-server.toml n'y est pas : voir deb_config_noreplace_sh.
 	cat > "$PKGROOT/DEBIAN/conffiles" <<EOF
 /etc/logrotate.d/speech-server
 EOF
@@ -380,7 +380,7 @@ EOF
 
 if [ "$1" = "configure" ]
 then
-    config_noreplace /usr/share/mediaserver-speech/speech-config.json /etc/mediaserver/speech-config.json 640 speech
+    config_noreplace /usr/share/mediaserver-speech/speech-server.toml /etc/mediaserver/speech-server.toml 640 speech
     # The unit copies the key itself before each start: nothing to write
     # here, LXC included (docs/SPEECH-SERVER.md section 3).
     if [ "$(systemd-detect-virt --container 2>/dev/null || true)" = "lxc" ]
@@ -427,6 +427,7 @@ fi
 # Hors conffiles, dpkg ne purge pas ce fichier : a nous de le faire.
 if [ "$1" = "purge" ]
 then
+    rm -f /etc/mediaserver/speech-server.toml /etc/mediaserver/speech-server.toml.dpkg-dist
     rm -f /etc/mediaserver/speech-config.json /etc/mediaserver/speech-config.json.dpkg-dist
     rm -rf /var/lib/mediaserver-speech
 fi

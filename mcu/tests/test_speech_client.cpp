@@ -143,23 +143,22 @@ protected:
 
 	void LaunchServer(int idleSecs = 60, int maxSessionSecs = 3600, const std::string& mistralUrl = "", int probeSecs = 0)
 	{
-		std::ofstream(dir + "/config.json") << json{
-			{"control", {{"listen", "127.0.0.1"}, {"port", controlPort}, {"allow", {"127.0.0.0/8"}}}},
-			{"streaming", {{"listen", "127.0.0.1"}, {"port", streamingPort}}},
-			{"mistral", {{"url", mistralUrl.empty() ? "http://127.0.0.1:" + std::to_string(fakePort) : mistralUrl},
-				     {"probeSecs", probeSecs}}},
-			{"voices", {{{"alias", "fr-homme"}, {"lang", "fr"}, {"voiceId", "v-1"}}}},
-			{"limits", {{"idleSecs", idleSecs}, {"maxSessionSecs", maxSessionSecs}}}}.dump();
+		std::ofstream(dir + "/config.toml")
+			<< "[control]\nlisten = \"127.0.0.1\"\nport = " << controlPort << "\nallow = [\"127.0.0.0/8\"]\n"
+			<< "[streaming]\nlisten = \"127.0.0.1\"\nport = " << streamingPort << "\n"
+			<< "[mistral]\nurl = \"" << (mistralUrl.empty() ? "http://127.0.0.1:" + std::to_string(fakePort) : mistralUrl) << "\"\n"
+			<< "probe_secs = " << probeSecs << "\nkey_file = \"" << dir << "/key\"\n"
+			<< "[[voices]]\nalias = \"fr-homme\"\nlang = \"fr\"\nvoice_id = \"v-1\"\n"
+			<< "[limits]\nidle_secs = " << idleSecs << "\nmax_session_secs = " << maxSessionSecs << "\n";
 
 		pid = fork();
 		if (pid == 0)
 		{
-			const std::string config = dir + "/config.json";
-			const std::string key = dir + "/key";
+			const std::string config = dir + "/config.toml";
 			const std::string log = dir + "/log.txt";
 			freopen(log.c_str(), "a", stdout);
 			freopen(log.c_str(), "a", stderr);
-			execl(SPEECH_SERVER_BIN, SPEECH_SERVER_BIN, "--config", config.c_str(), "--api-key-file", key.c_str(), (char*)nullptr);
+			execl(SPEECH_SERVER_BIN, SPEECH_SERVER_BIN, "--config", config.c_str(), (char*)nullptr);
 			_exit(127);
 		}
 		// Up once the control port answers.

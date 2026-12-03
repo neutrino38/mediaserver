@@ -66,9 +66,8 @@ protected:
 	void Configure(const std::string& extra, const std::string& url = "")
 	{
 		std::string error;
-		auto parsed = SpeechConfig::Parse(R"({"control": {"allow": ["127.0.0.0/8"]},
-			"mistral": {"url": ")" + (url.empty() ? "http://127.0.0.1:" + std::to_string(fakePort) : url) + R"("})"
-			+ extra + "}", error);
+		auto parsed = SpeechConfig::Parse("[control]\nallow = [\"127.0.0.0/8\"]\n[mistral]\nurl = \""
+			+ (url.empty() ? "http://127.0.0.1:" + std::to_string(fakePort) : url) + "\"\n" + extra, error);
 		ASSERT_TRUE(parsed) << error;
 		if (config)
 			config->Set(parsed);
@@ -210,7 +209,7 @@ TEST_F(SpeechAsr, APauseBeforeAnyAudioDoesNotFlush)
 
 TEST_F(SpeechAsr, ALongPauseClosesMistralAndResumeReopensIt)
 {
-	Start(R"(, "asr": {"pauseCloseSecs": 1})");
+	Start("[asr]\npause_close_secs = 1\n");
 	WsClient client;
 	ASSERT_EQ("ready", Open(client)["type"]);
 
@@ -303,7 +302,7 @@ TEST_F(SpeechAsr, AnUnreachableMistralClosesWithoutReady)
 
 TEST_F(SpeechAsr, ASilentMistralDoesNotDelayAnotherSession)
 {
-	Start(R"(, "asr": {"model": "hang"})");
+	Start("[asr]\nmodel = \"hang\"\n");
 	WsClient stuck;
 	const std::string token = tokens.Create(SpeechFunction::Asr, 60, "-", time(NULL)).value;
 	ASSERT_EQ(101, stuck.Open("::1", port, "/streaming/asr/" + token));
@@ -317,7 +316,7 @@ TEST_F(SpeechAsr, ASilentMistralDoesNotDelayAnotherSession)
 
 TEST_F(SpeechAsr, AMuteMistralTimesOutWith1013)
 {
-	Start(R"(, "asr": {"model": "mute"})");
+	Start("[asr]\nmodel = \"mute\"\n");
 	WsClient client;
 	const std::string token = tokens.Create(SpeechFunction::Asr, 60, "-", time(NULL)).value;
 	ASSERT_EQ(101, client.Open("::1", port, "/streaming/asr/" + token));

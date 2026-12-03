@@ -134,8 +134,8 @@ protected:
 		close(probe);
 
 		std::string error;
-		auto parsed = SpeechConfig::Parse(R"({"control": {"allow": ["127.0.0.0/8"]},
-			"mistral": {"url": "http://127.0.0.1:)" + std::to_string(fakePort) + R"("}})", error);
+		auto parsed = SpeechConfig::Parse("[control]\nallow = [\"127.0.0.0/8\"]\n"
+			"[mistral]\nurl = \"http://127.0.0.1:" + std::to_string(fakePort) + "\"\n", error);
 		ASSERT_TRUE(parsed) << error;
 		config = std::make_unique<SpeechConfigHolder>(parsed);
 

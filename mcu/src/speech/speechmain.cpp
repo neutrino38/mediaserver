@@ -36,11 +36,7 @@
 namespace
 {
 
-const char* DefaultConfigPath = "/etc/mediaserver/speech-config.json";
-
-// Where the unit copies the key when systemd gives no credential (LXC
-// container: the host empties LoadCredential=).
-const char* RuntimeKeyPath = "/run/speech-server/api.key";
+const char* DefaultConfigPath = "/etc/mediaserver/speech-server.toml";
 
 // Exit status of a setup error (sysexits EX_CONFIG): the unit lists it in
 // RestartPreventExitStatus=, retrying cannot fix the file or the key.
@@ -77,10 +73,10 @@ bool ReadApiKey(const std::string& path, std::string& key, std::string& error)
 
 void Usage(const char* name)
 {
-	printf("Usage: %s [--config <path>] [--api-key-file <path>] [--check]\n", name);
-	printf("  --config <path>        default %s\n", DefaultConfigPath);
-	printf("  --api-key-file <path>  default $CREDENTIALS_DIRECTORY/mistral-api-key, else %s\n", RuntimeKeyPath);
-	printf("  --check                validate the configuration and the key, then exit\n");
+	printf("Usage: %s [--config <path>] [--check]\n", name);
+	printf("  --config <path>  default %s\n", DefaultConfigPath);
+	printf("  --check          validate the configuration and the key, then exit\n");
+	printf("The Mistral key is $CREDENTIALS_DIRECTORY/mistral-api-key, else [mistral] key_file.\n");
 }
 
 }
@@ -93,12 +89,10 @@ int main(int argc, char** argv)
 	setvbuf(stdout, nullptr, _IOLBF, 0);
 
 	std::string configPath = DefaultConfigPath;
-	std::string keyPath;
 	bool check = false;
 
 	static const option options[] = {
 		{"config",       required_argument, nullptr, 'c'},
-		{"api-key-file", required_argument, nullptr, 'k'},
 		{"check",        no_argument,       nullptr, 'C'},
 		{"help",         no_argument,       nullptr, 'h'},
 		{nullptr, 0, nullptr, 0}};
@@ -109,21 +103,15 @@ int main(int argc, char** argv)
 		switch (opt)
 		{
 			case 'c': configPath = optarg; break;
-			case 'k': keyPath = optarg; break;
 			case 'C': check = true; break;
 			case 'h': Usage(argv[0]); return 0;
 			default:  Usage(argv[0]); return 2;
 		}
 	}
-
-	if (keyPath.empty())
+	if (optind < argc)
 	{
-		struct stat st;
-		const char* credentials = getenv("CREDENTIALS_DIRECTORY");
-		if (credentials)
-			keyPath = std::string(credentials) + "/mistral-api-key";
-		else if (stat(RuntimeKeyPath, &st) == 0)
-			keyPath = RuntimeKeyPath;
+		fprintf(stderr, "%s: unexpected argument '%s'; settings live in the configuration file\n", argv[0], argv[optind]);
+		return 2;
 	}
 
 	// --check also runs before each reload (ExecReload=): no "starting" line then.
@@ -138,15 +126,12 @@ int main(int argc, char** argv)
 		return ExitConfig;
 	}
 
+	const char* credentials = getenv("CREDENTIALS_DIRECTORY");
+	const std::string keyPath = credentials ? std::string(credentials) + "/mistral-api-key" : loaded->mistralKeyFile;
 	std::string apiKey;
-	if (keyPath.empty())
-	{
-		Error("-speech-server: no Mistral key: install it in /etc/mediaserver/speech-api.key, or pass --api-key-file\n");
-		return ExitConfig;
-	}
 	if (!ReadApiKey(keyPath, apiKey, error))
 	{
-		Error("-speech-server: %s\n", error.c_str());
+		Error("-speech-server: %s; install it in /etc/mediaserver/speech-api.key, or set [mistral] key_file\n", error.c_str());
 		return ExitConfig;
 	}
 
