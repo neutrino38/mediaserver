@@ -171,7 +171,7 @@ C'est la même table que celle lue par les jambes RTP et par la méthode
 
 ### 3.5 `eventQueueExpiresSecs` est un contrat
 
-C'est le délai (`--event-queue-expires`, 60 s par défaut) au bout duquel une
+C'est le délai (`[events] queue_expires_secs`, 60 s par défaut) au bout duquel une
 file d'événements **sans lecteur** est détruite, avec les conférences et les
 sessions JSR-309 qui la référencent.
 
@@ -181,8 +181,8 @@ que l'expiration est désarmée.
 ### 3.6 `websocketUrl`
 
 L'URL que le serveur délivre réellement aux participants : schéma `ws`/`wss`
-selon `--websocket-secure`, hôte = adresse annoncée par défaut, surchargée par
-`--websocket-host`. Même résolution que celle qui signe les URL des
+selon `[websocket] secure`, hôte = adresse annoncée par défaut, surchargée par
+`[websocket] host`. Même résolution que celle qui signe les URL des
 participants. **Vide** si aucune adresse n'est annonçable.
 
 ### 3.7 `hardware.vaapi`
@@ -191,12 +191,12 @@ Le device VAAPI partagé est sondé une fois au démarrage. Ce champ dit si la
 sonde a abouti. Décodage, encodage et composition de mosaïque dérivent tous de
 ce même device.
 
-L'option `--no-hwaccel` éteint l'accélération matérielle. Le device n'est alors
+La clé `[media] hwaccel = false` éteint l'accélération matérielle. Le device n'est alors
 même pas créé, et ce champ vaut `false`, même sur une machine équipée d'un GPU.
 Elle sert quand le driver VAAPI se comporte mal. Exemple : sur Iris Xe avec le
 driver iHD et libavcodec 62, `h264_vaapi` arrête le processus.
 
-`false` se lit donc de deux façons : option présente, ou device introuvable. Le
+`false` se lit donc de deux façons : GPU éteint par la configuration, ou device introuvable. Le
 log de démarrage distingue les deux.
 
 ### 3.8 Une capacité n'est pas un usage
@@ -249,7 +249,7 @@ Le mediaserver demande la reconnaissance et la synthèse vocales à
 dit si ce service est joignable **d'ici**, ce que le contrôleur doit savoir
 avant de demander une transcription.
 
-- `configured` : `false` sans `--speech-url`. Les URL et compteurs sont alors
+- `configured` : `false` sans `[speech] url`. Les URL et compteurs sont alors
   vides, `lastFailure` vaut `null`, et seuls les relais d'un SpeechProcessor
   fonctionnent.
 - `available` : `true` quand la reconnaissance et la synthèse peuvent servir
@@ -261,15 +261,15 @@ avant de demander une transcription.
   comme disponible s'il répond.
 - `unavailableReason` : pourquoi `available` vaut `false`, `null` sinon. Le
   texte est fait pour le journal du contrôleur, par exemple :
-  `speech-server not configured (--speech-url)`,
+  `speech-server not configured ([speech] url)`,
   `speech-server not checked yet`,
   `speech-server unreachable at http://127.0.0.1:9200: Couldn't connect to server`,
   `speech-server at … refuses this mediaserver (HTTP 403): add its address to control.allow`,
   ou la raison de la sonde de Mistral, par exemple
   `Mistral refuses the API key (HTTP 401)`.
-- `controlUrl` (`--speech-url`, où se demandent les jetons) et `streamingUrl`
-  (`--speech-streaming-url`, où s'ouvrent les flux) ; `account`
-  (`--speech-account`, vide si absent) ventile les compteurs de speech-server.
+- `controlUrl` (`[speech] url`, où se demandent les jetons) et `streamingUrl`
+  (`[speech] streaming_url`, où s'ouvrent les flux) ; `account`
+  (`[speech] account`, vide si absent) ventile les compteurs de speech-server.
 - `streams` : les flux **prêts maintenant**, par fonction. Comptés sur les flux
   eux-mêmes, pas tenus à part.
 - `reopenings` : les flux revenus après une panne. `rotations` : les
@@ -297,6 +297,6 @@ Le rendu texte reprend les mêmes faits dans une section « Speech-server ».
 | Structure des faits publiés | `mcu/include/statushandler.h` |
 | Autorité des capacités codec | `third_party/fontventa/libmedikit/codecs.cpp` |
 | Compteurs d'accélération | `third_party/fontventa/libmedikit/video.cpp` (`VideoAccel`) |
-| Extinction du GPU | `Pict::DisableVAAPI`, posée par `main()` sur `--no-hwaccel` |
+| Extinction du GPU | `Pict::DisableVAAPI`, posée par `main()` sur `[media] hwaccel = false` |
 | Bloc `speech` | `mcu/src/speech/speechservice.cpp` (`SpeechService::GetCounters`) |
 | Tests | `mcu/tests/test_status.cpp` (suite `Status`), `mcu/tests/test_speech_client.cpp`, `third_party/fontventa/libmedikit/tests/test_video_accel.cpp` |

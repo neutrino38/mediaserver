@@ -9,7 +9,8 @@
 #include "speech/speechfunction.h"
 
 /**
- * speech-config.json (SPEC §8.2), immutable once parsed.
+ * speech-server.toml (SPEC §8.2, docs/conception/CONFIG-TOML/SPEC.md §4),
+ * immutable once parsed.
  *
  * A missing key takes its default; an unknown key is an error, so that a typo
  * never passes silently.
@@ -38,6 +39,8 @@ struct SpeechConfig
 	int		mistralWorkers = 10;
 	// How often Mistral is asked whether it answers; 0: never.
 	int		mistralProbeSecs = 30;
+	// Read when systemd gives no credential: the copy the unit makes.
+	std::string	mistralKeyFile = "/run/speech-server/api.key";
 
 	int		maxSessions[SpeechFunctionCount] = { 20, 20, 20, 0 };
 	int		idleSecs = 60;
@@ -54,7 +57,9 @@ struct SpeechConfig
 	std::string	compModel = "mistral-small-latest";
 	std::string	predModel = "mistral-small-latest";
 
-	static std::shared_ptr<const SpeechConfig> Parse(const std::string& text, std::string& error);
+	// `file` only names the source in the messages.
+	static std::shared_ptr<const SpeechConfig> Parse(const std::string& text, std::string& error,
+							 const std::string& file = "speech-server.toml");
 	static std::shared_ptr<const SpeechConfig> Load(const std::string& path, std::string& error);
 
 	const Voice* FindVoice(const std::string& alias) const;

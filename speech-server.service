@@ -6,10 +6,10 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-ExecStart=/opt/ives/bin/speech-server --config /etc/mediaserver/speech-config.json
+ExecStart=/opt/ives/bin/speech-server --config /etc/mediaserver/speech-server.toml
 # A reload checks the file first: "systemctl reload" fails on an invalid one,
 # and the running configuration stays.
-ExecReload=/opt/ives/bin/speech-server --config /etc/mediaserver/speech-config.json --check
+ExecReload=/opt/ives/bin/speech-server --config /etc/mediaserver/speech-server.toml --check
 ExecReload=/bin/kill -HUP $MAINPID
 # 78 (EX_CONFIG): bad file or key, a restart cannot fix it.
 RestartPreventExitStatus=78

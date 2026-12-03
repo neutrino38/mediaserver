@@ -104,7 +104,7 @@ OBJS+=textmixer.o textmixerworker.o textstream.o participanttextws.o pipetextinp
 
 # ipaddress.o : type d'adresse commun v4/v6 (include/ipaddress.h), socle du
 # chantier IPv6. Sans dependance sur le reste du mcu : il ne tire que la libc.
-OBJS+=ipaddress.o addressprofiles.o stunclient.o audioresampler.o rtpsessionset.o hwprobe.o textmux.o correctiontracker.o
+OBJS+=ipaddress.o addressprofiles.o stunclient.o audioresampler.o rtpsessionset.o hwprobe.o textmux.o correctiontracker.o configfile.o mediaserverconfig.o
 
 # Client du speech-server (docs/conception/SPEECH-PROCESSOR/SPEC.md §5) : le
 # mcu demande ses jetons en libcurl (-lcurl au lien) et lit le JSON du protocole
@@ -119,7 +119,7 @@ TARGETS=mcu rtmptest
 # out of OBJS. The server reuses the WebSocket reactor, Abyss and the objects
 # it shares with the speech client, nothing from the conference engine.
 SPEECHOBJS=speechconfig.o allowlist.o tokenstore.o usage.o backendhealth.o backendprobe.o speechsession.o streaminghandler.o speechstatus.o controlhandler.o mistralrealtime.o asrsession.o pcmconverter.o mistralspeech.o ttssession.o compcheck.o mistralchat.o compsession.o predfilter.o predsession.o
-SPEECHREUSEDOBJS=httpparser.o http.o websocketserver.o websocketconnection.o websockettransport.o xmlrpcserver.o ipaddress.o addressprofiles.o taskpool.o phrasesplitter.o mistralhttp.o
+SPEECHREUSEDOBJS=httpparser.o http.o websocketserver.o websocketconnection.o websockettransport.o xmlrpcserver.o ipaddress.o addressprofiles.o taskpool.o phrasesplitter.o mistralhttp.o configfile.o
 OBJSSPEECH=$(SPEECHOBJS) $(SPEECHREUSEDOBJS) speechmain.o
 BUILDOBJSSPEECH=$(addprefix $(BUILD)/,$(OBJSSPEECH))
 TARGETS+=speech-server
@@ -430,6 +430,8 @@ $(TESTBIN): $(OBJS) $(SPEECHOBJS) $(TESTSRCS) $(MEDKITLIB) | $(BUILD)
 	$(CXX) $(CXXFLAGS) $(GTEST_CFLAGS) -DTEST_PCAP_FILE='"$(TEST_PCAP)"' \
 		-DSPEECH_SERVER_BIN='"$(abspath $(BIN)/speech-server)"' \
 		-DSPEECH_FIXTURES_DIR='"$(abspath tests/fixtures/speech)"' \
+		-DMEDIASERVER_TOML_EXAMPLE='"$(abspath ../mediaserver.toml)"' \
+		-DSPEECH_SERVER_TOML_EXAMPLE='"$(abspath ../speech-server.toml)"' \
 		$(TESTSRCS) $(BUILDOBJSTEST) \
 		-o $(TESTBIN) $(LDFLAGS) -lcurl $(VADLD) $(GTEST_LIBS)
 

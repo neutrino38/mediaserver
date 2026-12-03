@@ -158,9 +158,8 @@ EOF
 }
 
 # Paquet Debian/Ubuntu. Il installe les memes fichiers que le RPM, aux deux
-# conventions Debian pres : les options vont dans /etc/default/mediaserver (que
-# l'unite lit aussi, cf. mediaserver.service) et l'unite systemd dans
-# /lib/systemd/system.
+# conventions Debian pres : la configuration est posee par postinst
+# (config_noreplace) et l'unite systemd va dans /lib/systemd/system.
 function create_deb
 {
 	detect_distro
@@ -201,8 +200,8 @@ function create_deb
 
 	install -D -m 750 bin/debug/mcu            "$PKGROOT/opt/ives/bin/mediaserver"
 	install -D -m 644 mediaserver.service      "$PKGROOT/lib/systemd/system/mediaserver.service"
-	# Modele seulement : postinst le pose dans /etc/default (config_noreplace).
-	install -D -m 644 mediaserver.sysconfig    "$PKGROOT/usr/share/$PROJET/mediaserver.default"
+	# Modele seulement : postinst le pose dans /etc/mediaserver (config_noreplace).
+	install -D -m 644 mediaserver.toml         "$PKGROOT/usr/share/$PROJET/mediaserver.toml"
 	install -D -m 644 mediaserver.logrotate    "$PKGROOT/etc/logrotate.d/mediaserver"
 	install -D -m 644 type-asian.xml           "$PKGROOT/etc/mediaserver/type-asian.xml"
 	install -D -m 750 certcommunication.sh     "$PKGROOT/etc/mediaserver/certcommunication.sh"
@@ -229,7 +228,7 @@ Description: IVeS mediaserver (MCU / serveur de media)
  texte et partage de document, pilote en XML-RPC.
 EOF
 
-	# /etc/default/mediaserver n'y est plus : voir deb_config_noreplace_sh.
+	# /etc/mediaserver/mediaserver.toml n'y est pas : voir deb_config_noreplace_sh.
 	cat > "$PKGROOT/DEBIAN/conffiles" <<EOF
 /etc/logrotate.d/mediaserver
 /etc/mediaserver/mcu.csr_conf
@@ -242,7 +241,7 @@ EOF
 
 if [ "$1" = "configure" ]
 then
-    config_noreplace /usr/share/mcumediaserver/mediaserver.default /etc/default/mediaserver 644 root
+    config_noreplace /usr/share/mcumediaserver/mediaserver.toml /etc/mediaserver/mediaserver.toml 644 root
     systemctl daemon-reload || true
     systemctl enable mediaserver.service || true
 
@@ -292,6 +291,7 @@ fi
 # Hors conffiles, dpkg ne purge pas ce fichier : a nous de le faire.
 if [ "$1" = "purge" ]
 then
+    rm -f /etc/mediaserver/mediaserver.toml /etc/mediaserver/mediaserver.toml.dpkg-dist
     rm -f /etc/default/mediaserver /etc/default/mediaserver.dpkg-dist
     rm -rf /var/lib/mcumediaserver
 fi
@@ -335,7 +335,7 @@ function create_deb_speech
 	install -D -m 755 bin/debug/speech-server  "$PKGROOT/opt/ives/bin/speech-server"
 	install -D -m 644 speech-server.service    "$PKGROOT/lib/systemd/system/speech-server.service"
 	# Modele seulement : postinst le pose dans /etc/mediaserver (config_noreplace).
-	install -D -m 644 speech-config.json       "$PKGROOT/usr/share/$SPEECHPKG/speech-config.json"
+	install -D -m 644 speech-server.toml       "$PKGROOT/usr/share/$SPEECHPKG/speech-server.toml"
 	install -D -m 644 speech-server.logrotate  "$PKGROOT/etc/logrotate.d/speech-server"
 	install -D -m 644 LICENSE.md               "$PKGROOT/usr/share/doc/$SPEECHPKG/LICENSE.md"
 
@@ -357,7 +357,7 @@ Description: IVeS speech-server (ASR, TTS et correction de texte par Mistral AI)
  vocale, synthese vocale et correction de texte.
 EOF
 
-	# speech-config.json n'y est plus : voir deb_config_noreplace_sh.
+	# speech-server.toml n'y est pas : voir deb_config_noreplace_sh.
 	cat > "$PKGROOT/DEBIAN/conffiles" <<EOF
 /etc/logrotate.d/speech-server
 EOF
@@ -380,7 +380,7 @@ EOF
 
 if [ "$1" = "configure" ]
 then
-    config_noreplace /usr/share/mediaserver-speech/speech-config.json /etc/mediaserver/speech-config.json 640 speech
+    config_noreplace /usr/share/mediaserver-speech/speech-server.toml /etc/mediaserver/speech-server.toml 640 speech
     # The unit copies the key itself before each start: nothing to write
     # here, LXC included (docs/SPEECH-SERVER.md section 3).
     if [ "$(systemd-detect-virt --container 2>/dev/null || true)" = "lxc" ]
@@ -427,6 +427,7 @@ fi
 # Hors conffiles, dpkg ne purge pas ce fichier : a nous de le faire.
 if [ "$1" = "purge" ]
 then
+    rm -f /etc/mediaserver/speech-server.toml /etc/mediaserver/speech-server.toml.dpkg-dist
     rm -f /etc/mediaserver/speech-config.json /etc/mediaserver/speech-config.json.dpkg-dist
     rm -rf /var/lib/mediaserver-speech
 fi
@@ -513,6 +514,9 @@ function detect_distro
 # HTTPS client of speech-server towards Mistral, and the token requests of the
 # mediaserver to speech-server. Both binaries link it.
 #
+# tomlplusplus-devel (EPEL) / libtomlplusplus-dev: TOML reader of the
+# configuration file, used header-only (it needs version 3.x).
+#
 # Le paquet C++ de xmlrpc-c porte son soname dans son nom, qui varie selon la
 # distribution (libxmlrpc-c++8-dev sur Ubuntu 24.04 / Mint 22 / Debian 12) :
 # on prend le plus recent que connait apt plutot que de l'ecrire en dur.
@@ -548,8 +552,8 @@ function check_ffmpeg
 	echo "ffmpeg : libavutil $AVUTIL ($(pkg-config --variable=prefix libavutil))"
 }
 
-RPM_PREREQ="ffmpeg-devel libsrtp-devel xmlrpc-c-devel usrsctp-devel ImageMagick-c++-devel libtool json-devel libcurl-devel"
-DEB_PREREQ="nlohmann-json3-dev libcurl4-openssl-dev libavcodec-dev libavformat-dev libavutil-dev libswscale-dev libswresample-dev libavfilter-dev libavdevice-dev libsrtp2-dev libxmlrpc-core-c3-dev $(command -v apt-cache > /dev/null && deb_xmlrpcpp_dev) libusrsctp-dev libmagick++-dev libssl-dev libxml2-dev zlib1g-dev libbz2-dev libtool autoconf automake pkg-config"
+RPM_PREREQ="ffmpeg-devel libsrtp-devel xmlrpc-c-devel usrsctp-devel ImageMagick-c++-devel libtool json-devel libcurl-devel tomlplusplus-devel"
+DEB_PREREQ="nlohmann-json3-dev libtomlplusplus-dev libcurl4-openssl-dev libavcodec-dev libavformat-dev libavutil-dev libswscale-dev libswresample-dev libavfilter-dev libavdevice-dev libsrtp2-dev libxmlrpc-core-c3-dev $(command -v apt-cache > /dev/null && deb_xmlrpcpp_dev) libusrsctp-dev libmagick++-dev libssl-dev libxml2-dev zlib1g-dev libbz2-dev libtool autoconf automake pkg-config"
 
 function check_prereq
 {

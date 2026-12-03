@@ -31,6 +31,8 @@
 #include "dtls.h"
 #include "video.h"
 #include "hwprobe.h"
+#include "mediaserverconfig.h"
+#include <sysexits.h>
 #include <openssl/crypto.h>
 
 #ifdef MOTELI
@@ -77,7 +79,7 @@ void log_ffmpeg(void* ptr, int level, const char* fmt, va_list vl)
 // inclure <medkit/log.h> ici : ses declarations extern "C" Log/Debug/Error
 // sont en conflit avec les inline de include/log.h. On redeclare donc juste
 // SetLogFunctions et on branche des wrappers au format du mcu ; la sortie
-// suit stdout et donc --mcu-log.
+// suit stdout.
 extern "C" void SetLogFunctions(int (*dbg)(const char*, va_list),
 				int (*log)(const char*, va_list),
 				int (*err)(const char*, va_list));
@@ -137,7 +139,7 @@ int main(int argc,char **argv)
 	//processus et non celui d'un objet cree plus tard.
 	const time_t startedAt = time(NULL);
 
-	//Brancher les logs de libmedikit sur ceux du mcu (stdout -> --mcu-log)
+	//Brancher les logs de libmedikit sur ceux du mcu (stdout)
 	SetLogFunctions(MedkitDebugCb, MedkitLogCb, MedkitErrorCb);
 
 	//Init random
@@ -146,301 +148,63 @@ int main(int argc,char **argv)
 	//Init open ssl lib
         OPENSSL_init_ssl(OPENSSL_INIT_LOAD_SSL_STRINGS | OPENSSL_INIT_LOAD_CRYPTO_STRINGS, NULL);
 
-	//Set default values
-	bool forking = false;
-	int port = 8080;
-	char* iface = NULL;
-	int   wsPort = 9090;
-	char* wsHost = NULL;
-	int rtmpPort = 1935;
-	int minPort = RTPSession::GetMinPort();
-	int maxPort = RTPSession::GetMaxPort();
-	//Adresses annoncées dans le SDP : aucune → auto-détectée
-	const char* publicIp[2]   = { NULL, NULL };   //une par famille, ordre libre
-	int         publicCount   = 0;
-	const char* natIp        = NULL;
-	const char* internalIp[2] = { NULL, NULL };   //une par famille, ordre libre
-	int         internalCount = 0;
-	const char* defaultProfile = NULL;
-	const char* stunIp        = NULL;
-	int vadPeriod = 5000;
-	//Accélération matérielle : ALLUMÉE par défaut, éteinte par --no-hwaccel.
-	bool useHwaccel = true;
+	//La ligne de commande ne porte aucun réglage : ils sont tous dans le
+	//fichier (docs/conception/CONFIG-TOML/SPEC.md §2).
+	std::string configPath = MediaserverConfig::DefaultPath;
+	bool check = false;
 	bool hwprobe = false;
-	int hwprobeTimeout = 10;
-	//Délai de grâce (s) sans long-poll sur une file d'événements avant
-	//destruction de la file et des objets qui en dépendent (0 = désactivé).
-	//Commun à toutes les API de contrôle (JSR309 aujourd'hui, MCU à venir).
-	int eventQueueExpires = XmlEventQueue::DefaultExpiresSecs;
-	const char *logfile = "mcu.log";
-	const char *pidfile = "mcu.pid";
-#ifdef MOTELI
-	const char *queueName = "mcu1";
-	const char *cnxString = NULL;
-#endif
-	const char *crtfile = "/etc/mediaserver/mcu.crt";
-	const char *keyfile = "/etc/mediaserver/mcu.key";
-	//WebSocket TLS (wss://)
-	bool wsSecure = false;
-	const char *wsCrtFile = NULL;	//NULL → réutilise crtfile
-	const char *wsKeyFile = NULL;	//NULL → réutilise keyfile
-	//WebSocket TLS, côté CLIENT : les jambes texte sortantes (wss://)
-	bool wsClientVerify = true;	//vérifier le certificat du pair
-	const char *wsClientCa = NULL;	//autorité supplémentaire, hors magasin système
-	//Client du speech-server (SPEC SPEECH-PROCESSOR §5.1) : port de contrôle
-	//(jetons) et port de streaming. Les deux ou aucun.
-	std::string speechUrl;
-	std::string speechStreamingUrl;
-	std::string speechAccount;
 
-	//Get all
 	for(int i=1;i<argc;i++)
 	{
-		//Check options
 		if (strcmp(argv[i],"-h")==0 || strcmp(argv[i],"--help")==0)
 		{
-			//Show usage
 			printf("Mediaserver version %s %s\r\n",MCUVERSION,MCUDATE);
-			printf("Usage: mcu [-h] [--help] [--mcu-log logfile] [--mcu-pid pidfile] [--http-port port] [--rtmp-port port] [--min-rtp-port port] [--max-rtp-port port] [--public-ip ip] [--vad-period ms]\r\n\r\n"
-				"Options:\r\n"
-				" -h,--help        Print help\r\n"
-				" -f               Run as daemon in safe mode\r\n"
-				" -d               Enable debug logging\r\n"
-				" --mcu-log        Set mcu log file path (default: mcu.log)\r\n"
-				" --mcu-pid        Set mcu pid file path (default: mcu.pid)\r\n"
-				" --http-port      Set HTTP xmlrpc api port\r\n"
-				" --min-rtp-port   Set min rtp port\r\n"
-				" --max-rtp-port   Set max rtp port\r\n"
-				" --public-ip      Set the IP address announced in the SDP (c= line and ICE candidates).\r\n"
-				"                  Required behind a NAT, where it differs from the bound address;\r\n"
-				"                  defaults to the first non-loopback IPv4 address of the host.\r\n"
-				"                  Repeatable, at most once per family (one IPv4, one IPv6)\r\n"
-				" --nat            Public IPv4 address seen from outside, when --public-ip carries\r\n"
-				"                  the locally bound address of a NATed host (IPv4 only).\r\n"
-				"                  \"auto\" discovers it with a STUN server and checks that the NAT\r\n"
-				"                  is 1:1 (ports preserved); requires --public-ip <RFC 1918 address>\r\n"
-				" --stun-server    STUN server queried by --nat auto, host[:port]\r\n"
-				"                  (default: stun.l.google.com:19302)\r\n"
-				" --internal-ip    Address of the internal (service) network. Repeatable, at most\r\n"
-				"                  once per family; IPv4 must be RFC 1918. Option order is not\r\n"
-				"                  significant: the family is deduced from the value\r\n"
-				" --default-profile\r\n"
-				"                  Addressing profile used by a call that requests none:\r\n"
-				"                  publicv4 (default), publicv6, internalv4, internalv6\r\n"
-				" --rtmp-port      Set RTMP port\r\n"
-				" --websocket-port Set WebSocket server port \r\n"
-				" --websocket-secure Enable secure WebSocket (wss://)\r\n"
-				" --websocket-cert Certificate file (PEM) for wss:// (default: mcu.crt; implies --websocket-secure)\r\n"
-				" --websocket-key  Private key file (PEM) for wss:// (default: mcu.key; implies --websocket-secure)\r\n"
-				" --websocket-client-insecure\r\n"
-				"                  Do not verify the certificate of a wss:// server we connect to\r\n"
-				"                  (outgoing text legs). Testing only\r\n"
-				" --websocket-client-ca\r\n"
-				"                  Extra certificate authority (PEM) trusted for wss:// servers we\r\n"
-				"                  connect to, on top of the system store\r\n"
-				" --vad-period     Set the VAD based conference change period in milliseconds\r\n"
-				" --no-hwaccel     Keep video decoding, encoding and mosaic composition on the CPU.\r\n"
-				"                  By default they are offloaded to the GPU through VAAPI when a\r\n"
-				"                  device is found, with a per-case fallback to CPU. With this\r\n"
-				"                  option the device is not even opened: use it when the VAAPI\r\n"
-				"                  driver misbehaves. /status/general tells what actually runs on it\r\n"
+			printf("Usage: mediaserver [--config <file>] [--check] [--hwprobe] [-h]\r\n\r\n"
+				" --config <file>  Configuration file (default: %s).\r\n"
+				"                  Every setting lives there, as a TOML key; the file shipped\r\n"
+				"                  with the package lists them all, commented, with their default\r\n"
+				" --check          Validate the configuration file, then exit\r\n"
 				" --hwprobe        Test each GPU capability on real pictures, print one\r\n"
 				"                  \"hwprobe <capability> <ok|absent|echec> <detail>\" line per\r\n"
-				"                  verdict, then exit without starting any server\r\n"
-				" --hwprobe-timeout\r\n"
-				"                  Seconds granted at startup to the GPU probe, which runs in a\r\n"
-				"                  child process (default: 10)\r\n"
-				" --event-queue-expires\r\n"
-				"                  Grace period, in seconds, before an event queue with no\r\n"
-				"                  long-poll client is destroyed together with the media sessions\r\n"
-				"                  bound to it (client liveness is proven by its long-poll).\r\n"
-				"                  0 disables the cleanup (default: 60)\r\n"
-				" --speech-url     Control port of speech-server, where stream tokens are asked\r\n"
-				"                  (e.g. http://speech.example.net:9200). Without it, speech\r\n"
-				"                  recognition and synthesis are not available\r\n"
-				" --speech-streaming-url\r\n"
-				"                  Streaming port of speech-server (e.g. wss://speech.example.net:9201).\r\n"
-				"                  Required with --speech-url. wss:// trusts the system store and\r\n"
-				"                  --websocket-client-ca\r\n"
-				" --speech-account Account named in the token requests, which speech-server uses\r\n"
-				"                  to break down its usage counters ([A-Za-z0-9._-], 64 at most)\r\n");
-#ifdef MOTELI
-			printf("usage for rabbit MQ connector:\r\n"
-			       "mcu --rq-queue queueName --rq-host user:passwd@host:port/vhost\n"
-			       "Option:\n"
-			       " --rq-queue	name of public rabbit MQ to bind to.\n"
-			       " --rq-host	user:passwd user and password to connect to Rabbit MQ.\n"
-			       "		host: DNS name of system running rabbit MQ brooker.\n"
-			       "		vhost: virtual host to use.\n");
-#endif 
-				
-			//Exit
+				"                  verdict, then exit without starting any server.\r\n"
+				"                  The configuration file is not read\r\n"
+				" -h, --help       Print this help\r\n",
+				MediaserverConfig::DefaultPath);
 			return 0;
-		} else if (strcmp(argv[i],"-f")==0)
-			//Fork
-			forking = true;
-		else if (strcmp(argv[i],"--http-port")==0 && (i+1<argc))
-			//Get port
-			port = atoi(argv[++i]);
-		else if (strcmp(argv[i],"-d")==0)
-			//Enable debug
-			Logger::EnableDebug(true);
-		else if (strcmp(argv[i],"--rtmp-port")==0 && (i+1<argc))
-			//Get rtmp port
-			rtmpPort = atoi(argv[++i]);
-		else if (strcmp(argv[i],"--websocket-port")==0 && (i+1<argc))
-			//Get port
-			wsPort = atoi(argv[++i]);
-		else if (strcmp(argv[i],"--min-rtp-port")==0 && (i+1<argc))
-			//Get rtmp port
-			minPort = atoi(argv[++i]);
-		else if (strcmp(argv[i],"--max-rtp-port")==0 && (i+1<argc))
-			//Get rtmp port
-			maxPort = atoi(argv[++i]);
-		else if (strcmp(argv[i],"--public-ip")==0 && (i+1<argc))
-		{
-			//Repetable, au plus une fois par famille, comme --internal-ip
-			if (publicCount < 2 && *argv[i+1])
-				publicIp[publicCount++] = argv[++i];
-			else
-				++i;
 		}
-		else if (strcmp(argv[i],"--nat")==0 && (i+1<argc))
-			//Adresse publique vue de l'exterieur, quand --public-ip porte
-			//l'adresse locale d'un hote natte (v4 uniquement)
-			natIp = argv[++i];
-		else if (strcmp(argv[i],"--internal-ip")==0 && (i+1<argc))
-		{
-			//Repetable, au plus une fois par famille : la famille se deduit
-			//de la valeur, l'ordre des options n'est pas significatif
-			if (internalCount < 2)
-				internalIp[internalCount++] = argv[++i];
-			else
-				++i;
-		}
-		else if (strcmp(argv[i],"--stun-server")==0 && (i+1<argc))
-			//Serveur STUN interroge par --nat auto (hote[:port])
-			stunIp = argv[++i];
-		else if (strcmp(argv[i],"--default-profile")==0 && (i+1<argc))
-			//Profil employe par un appel qui n'en demande aucun
-			defaultProfile = argv[++i];
-		else if (strcmp(argv[i],"--mcu-log")==0 && (i+1<argc))
-			//Get rtmp port
-			logfile = argv[++i];
-		else if (strcmp(argv[i],"--mcu-pid")==0 && (i+1<argc))
-			//Get rtmp port
-			pidfile = argv[++i];
-		else if (strcmp(argv[i],"--vad-period")==0 && (i+1<=argc))
-			//Get rtmp port
-			vadPeriod = atoi(argv[++i]);
-		else if (strcmp(argv[i],"--no-hwaccel")==0)
-			//Tout le traitement video reste sur CPU
-			useHwaccel = false;
+		else if (strcmp(argv[i],"--config")==0 && (i+1<argc))
+			configPath = argv[++i];
+		else if (strcmp(argv[i],"--check")==0)
+			check = true;
 		else if (strcmp(argv[i],"--hwprobe")==0)
 			hwprobe = true;
-		else if (strcmp(argv[i],"--hwprobe-timeout")==0 && (i+1<argc))
-			hwprobeTimeout = atoi(argv[++i]);
-		else if (strcmp(argv[i],"--event-queue-expires")==0 && (i+1<argc))
-			//Délai de grâce sans long-poll (0 = désactive le nettoyage)
-			eventQueueExpires = atoi(argv[++i]);
-		else if (strcmp(argv[i],"--websocket-host")==0 && (i+1<argc))
-			//Get host
-			wsHost = argv[++i];
-		else if (strcmp(argv[i],"--websocket-secure")==0)
-			//Enable secure WebSocket (wss://)
-			wsSecure = true;
-		else if (strcmp(argv[i],"--websocket-cert")==0 && (i+1<argc))
-			//Certificate (PEM) for wss://
-			wsCrtFile = argv[++i];
-		else if (strcmp(argv[i],"--websocket-key")==0 && (i+1<argc))
-			//Private key (PEM) for wss://
-			wsKeyFile = argv[++i];
-		else if (strcmp(argv[i],"--websocket-client-insecure")==0)
-			//Ne pas verifier le certificat d'un serveur wss:// que l'on APPELLE
-			wsClientVerify = false;
-		else if (strcmp(argv[i],"--websocket-client-ca")==0 && (i+1<argc))
-			//Autorite supplementaire pour les serveurs wss:// que l'on appelle
-			wsClientCa = argv[++i];
-		else if (strcmp(argv[i],"--speech-url")==0 && (i+1<argc))
-			speechUrl = argv[++i];
-		else if (strcmp(argv[i],"--speech-streaming-url")==0 && (i+1<argc))
-			speechStreamingUrl = argv[++i];
-		else if (strcmp(argv[i],"--speech-account")==0 && (i+1<argc))
-			speechAccount = argv[++i];
-#ifdef MOTELI
-		else if (strcmp(argv[i],"--rq-queue")==0 && (i+1<=argc))		
-			queueName = argv[++i];
-
-		else if (strcmp(argv[i],"--rq-host")==0 && (i+1<=argc))		
-			cnxString = argv[++i];
-#endif /* MOTELI */
+		else
+		{
+			Error("-MCU cannot start: unexpected argument '%s'; settings live in the configuration file, see --help\n",argv[i]);
+			return EX_USAGE;
+		}
 	}
-	
-	//Loop
-	while(forking)
+
+	//La sonde fille est relancée sans --config (hwprobe.cpp) : elle n'a besoin
+	//d'aucun réglage, et un fichier illisible ne doit pas fausser son verdict.
+	std::shared_ptr<const MediaserverConfig> config = std::make_shared<MediaserverConfig>();
+	if (!hwprobe)
 	{
-		//Create the chld
-		pid_t pid = fork();
-		// fork error
-		if (pid<0) exit(1);
-		// parent exits
-		if (pid>0) exit(0);
-
-		//Log
-		printf("MCU started\r\n");
-		
-		//Create the safe child
-		pid = fork();
-
-		//Check pid
-		if (pid==0)
+		std::string error;
+		config = MediaserverConfig::Load(configPath,error);
+		if (!config)
 		{
-			//It is the child obtain a new process group
-			setsid();
-			//for each descriptor opened
-			for (int i=getdtablesize();i>=0;--i)
-				//Close it
-				close(i);
-			//Redirect stdout and stderr
-			int fd = open(logfile, O_WRONLY | O_CREAT | O_APPEND, S_IRUSR | S_IWUSR | S_IRGRP | S_IROTH);
-			dup(fd);
-			dup2(1,2);
-			close(fd);
-			//And continule
-			break;
-		} else if (pid<0)
-			//Error
+			Error("-MCU cannot start: %s\n",error.c_str());
+			return EX_CONFIG;
+		}
+		if (check)
+		{
+			printf("%s: configuration OK\n",configPath.c_str());
 			return 0;
-
-		//Pid string
-		char spid[16];
-		//Print it
-		sprintf(spid,"%d",pid);
-
-		//Write pid to file
-		int pfd = open(pidfile, O_WRONLY | O_CREAT | O_TRUNC, S_IRUSR | S_IWUSR | S_IRGRP | S_IROTH);
-		//Write it
-		write(pfd,spid,strlen(spid));
-		//Close it
-		close(pfd);
-
-		int status;
-
-		do
-		{
-			//Wait for child
-			if (waitpid(pid, &status, WUNTRACED | WCONTINUED)<0)
-				return -1;
-			//If it has exited or stopped
-			if (WIFEXITED(status) || WIFSTOPPED(status))
-				//Exit
-				return 0;
-			//If we have been  killed
-			if (WIFSIGNALED(status) && WTERMSIG(status)==9)
-				//Exit
-				return 0;
-		} while (!WIFEXITED(status) && !WIFSIGNALED(status));
+		}
 	}
+
+	Logger::EnableDebug(config->logDebug);
 
 	//Dump core on fault
 	rlimit l = {RLIM_INFINITY,RLIM_INFINITY};
@@ -457,14 +221,14 @@ int main(int argc,char **argv)
 	//Hack to allocate fd =0 and avoid bug closure
 	int fdzero = socket(AF_INET, SOCK_STREAM, 0);
 
-	//Accélération matérielle : éteinte si --no-hwaccel le demande.
+	//Accélération matérielle : éteinte si [media] hwaccel = false le demande.
 	//L'extinction a lieu AVANT la sonde qui suit, donc avant que le moindre
 	//codec ait pu prendre une référence sur le device — un device déjà distribué
 	//survivrait chez son porteur.
-	if (!useHwaccel)
+	if (!config->hwaccel)
 	{
 		Pict::DisableVAAPI();
-		Log("-Acceleration materielle DESACTIVEE par --no-hwaccel : tout le traitement video se fera sur CPU\n");
+		Log("-Acceleration materielle DESACTIVEE par [media] hwaccel = false : tout le traitement video se fera sur CPU\n");
 	}
 #if LIBAVFILTER_VERSION_MAJOR < 11
 	//La composition GPU exige l'API segment de libavfilter 11 (ffmpeg 8).
@@ -480,7 +244,7 @@ int main(int argc,char **argv)
 		//device : un driver qui tue la sonde ne tue pas le serveur.
 		if (!hwprobe)
 		{
-			std::vector<HwProbeVerdict> verdicts = RunHwProbeChild(hwprobeTimeout);
+			std::vector<HwProbeVerdict> verdicts = RunHwProbeChild(config->hwprobeTimeoutSecs);
 			for (const HwProbeVerdict& v : verdicts)
 				if (v.state == HwProbeState::Failed)
 					Error("-hwprobe %s %s %s\n", v.capability.c_str(), HwProbeStateName(v.state), v.detail.c_str());
@@ -499,17 +263,6 @@ int main(int argc,char **argv)
 	}
 #endif
 
-	//Client du speech-server : une configuration incohérente se voit au
-	//démarrage, pas au premier appel qui demande une transcription.
-	{
-		std::string error;
-		if (!SpeechService::CheckConfig(speechUrl,speechStreamingUrl,speechAccount,error))
-		{
-			Error("-MCU cannot start: %s\n",error.c_str());
-			return -1;
-		}
-	}
-
 	//Mode sonde : juge le GPU et sort, sans démarrer aucun serveur.
 	if (hwprobe)
 	{
@@ -518,7 +271,7 @@ int main(int argc,char **argv)
 	}
 
 	//Create servers
-	XmlRpcServer	server(port);
+	XmlRpcServer	server(config->controlPort);
 	RTMPServer	rtmpServer;
 	WebSocketServer wsServer;
 
@@ -536,30 +289,30 @@ int main(int argc,char **argv)
 		std::string error;
 
 		//Le contrôleur a-t-il dit quelque chose de l'adressage ?
-		const bool explicitAddressing = publicCount > 0 || internalCount > 0;
+		const bool explicitAddressing = !config->publicIp.empty() || !config->internalIp.empty();
 
-		//--public-ip : littéral v4/v6 ou nom d'hôte. SetAnnouncedIp valide,
+		//public_ip : littéral v4/v6 ou nom d'hôte. SetAnnouncedIp valide,
 		//résout et journalise ; la table reprend son résultat canonique.
-		for (int i=0;i<publicCount;++i)
+		for (const std::string& publicIp : config->publicIp)
 		{
-			if (!RTPSession::SetAnnouncedIp(publicIp[i]))
+			if (!RTPSession::SetAnnouncedIp(publicIp.c_str()))
 			{
-				Error("-MCU cannot start: --public-ip \"%s\" is not a usable address.\n",publicIp[i]);
+				Error("-MCU cannot start: network.public_ip \"%s\" is not a usable address.\n",publicIp.c_str());
 				return -1;
 			}
 
 			if (!AddressProfiles::AddPublic(IPAddress::Parse(RTPSession::GetAnnouncedIp()),error))
 			{
-				Error("-MCU cannot start: --public-ip %s: %s\n",publicIp[i],error.c_str());
+				Error("-MCU cannot start: network.public_ip %s: %s\n",publicIp.c_str(),error.c_str());
 				return -1;
 			}
 		}
 
-		for (int i=0;i<internalCount;++i)
+		for (const std::string& internalIp : config->internalIp)
 		{
-			if (!AddressProfiles::AddInternal(IPAddress::Parse(internalIp[i]),error))
+			if (!AddressProfiles::AddInternal(IPAddress::Parse(internalIp),error))
 			{
-				Error("-MCU cannot start: --internal-ip %s: %s\n",internalIp[i],error.c_str());
+				Error("-MCU cannot start: network.internal_ip %s: %s\n",internalIp.c_str(),error.c_str());
 				return -1;
 			}
 		}
@@ -588,9 +341,10 @@ int main(int argc,char **argv)
 				      "  guessed from the control channel.\n"
 				      "  Host name \"%s\" does not resolve to an announceable address.\n"
 				      "  Fix it with one of:\n"
-				      "    - pass --public-ip <ip> (mandatory behind a NAT: the address the peers reach,\n"
-				      "      which is not the one bound locally),\n"
-				      "    - pass --internal-ip <ip> if this server only serves an internal network,\n"
+				      "    - set public_ip = [\"<ip>\"] in [network] (mandatory behind a NAT: the address\n"
+				      "      the peers reach, which is not the one bound locally),\n"
+				      "    - set internal_ip = [\"<ip>\"] in [network] if this server only serves an\n"
+				      "      internal network,\n"
 				      "    - or make \"%s\" resolve to the host address (/etc/hosts or DNS).\n",
 				      hostname,hostname);
 
@@ -610,7 +364,7 @@ int main(int argc,char **argv)
 		//--nat : l'adresse vue de l'extérieur. « auto » la DÉCOUVRE par STUN, et
 		//vérifie au passage que le NAT est bien 1:1 — sans quoi les ports RTP
 		//annoncés dans nos SDP seraient faux (voir stunclient.h).
-		if (natIp && strcasecmp(natIp,"auto")==0)
+		if (strcasecmp(config->nat.c_str(),"auto")==0)
 		{
 			const IPAddress local = AddressProfiles::BindAddress(AddressProfiles::PublicV4);
 
@@ -618,18 +372,18 @@ int main(int argc,char **argv)
 			//attachée. Sur une adresse publique il n'y a rien à découvrir ; sans
 			//--public-ip il n'y a pas de socket à sonder depuis la bonne
 			//interface, et le résultat vaudrait pour n'importe quel chemin.
-			if (publicCount==0 || !local.IsSet() || !local.IsPrivateV4())
+			if (config->publicIp.empty() || !local.IsSet() || !local.IsPrivateV4())
 			{
-				Error("-MCU cannot start: --nat auto requires --public-ip <adresse RFC 1918 attachee a l'hote>.\n"
+				Error("-MCU cannot start: network.nat = \"auto\" requires network.public_ip = [\"<adresse RFC 1918 attachee a l'hote>\"].\n"
 				      "  C'est l'adresse locale depuis laquelle le serveur STUN est interroge ;\n"
 				      "  sur une adresse publique il n'y a pas de NAT a decouvrir.\n");
 				return -1;
 			}
 
 			IPEndpoint stunServer;
-			if (!StunClient::ParseServer(stunIp ? stunIp : StunClient::DefaultServer(),stunServer,error))
+			if (!StunClient::ParseServer(config->stunServer.c_str(),stunServer,error))
 			{
-				Error("-MCU cannot start: --stun-server: %s\n",error.c_str());
+				Error("-MCU cannot start: network.stun_server: %s\n",error.c_str());
 				return -1;
 			}
 
@@ -641,7 +395,7 @@ int main(int argc,char **argv)
 
 			if (!StunClient::Discover(local,stunServer,discovered,oneToOne,error))
 			{
-				Error("-MCU cannot start: --nat auto: %s\n",error.c_str());
+				Error("-MCU cannot start: network.nat auto: %s\n",error.c_str());
 				return -1;
 			}
 
@@ -651,9 +405,9 @@ int main(int argc,char **argv)
 			//mot dans le log — refuser est la seule reponse honnete.
 			if (!oneToOne)
 			{
-				Error("-MCU cannot start: --nat auto: adresse publique %s decouverte, mais %s\n"
+				Error("-MCU cannot start: network.nat auto: adresse publique %s decouverte, mais %s\n"
 				      "  Un NAT qui translate les ports rend faux TOUS les ports RTP annonces.\n"
-				      "  Configurer le routeur en NAT 1:1, ou passer --nat <adresse> en connaissance de cause.\n",
+				      "  Configurer le routeur en NAT 1:1, ou ecrire nat = \"<adresse>\" en connaissance de cause.\n",
 				      discovered.ToString().c_str(),error.c_str());
 				return -1;
 			}
@@ -663,31 +417,25 @@ int main(int argc,char **argv)
 
 			if (!AddressProfiles::SetNat(discovered,error))
 			{
-				Error("-MCU cannot start: --nat auto: %s\n",error.c_str());
+				Error("-MCU cannot start: network.nat auto: %s\n",error.c_str());
 				return -1;
 			}
 		}
-		else if (natIp && !AddressProfiles::SetNat(IPAddress::Parse(natIp),error))
+		else if (!config->nat.empty() && !AddressProfiles::SetNat(IPAddress::Parse(config->nat),error))
 		{
-			Error("-MCU cannot start: --nat: %s\n",error.c_str());
+			Error("-MCU cannot start: network.nat: %s\n",error.c_str());
 			return -1;
 		}
 
-		if (defaultProfile)
+		if (!config->defaultProfile.empty())
 		{
-			AddressProfiles::Id id;
-
-			if (!AddressProfiles::ParseId(defaultProfile,id))
-			{
-				Error("-MCU cannot start: --default-profile: profil inconnu \"%s\"\n"
-				      "  Valeurs acceptees : publicv4, publicv6, internalv4, internalv6\n",
-				      defaultProfile);
-				return -1;
-			}
+			//Nom déjà contrôlé par MediaserverConfig::Parse
+			AddressProfiles::Id id = AddressProfiles::PublicV4;
+			AddressProfiles::ParseId(config->defaultProfile.c_str(),id);
 
 			if (!AddressProfiles::SetDefault(id,error))
 			{
-				Error("-MCU cannot start: --default-profile: %s\n",error.c_str());
+				Error("-MCU cannot start: network.default_profile: %s\n",error.c_str());
 				return -1;
 			}
 		}
@@ -713,9 +461,9 @@ int main(int argc,char **argv)
 
 
 	//Set DTLS certificate
-	DTLSConnection::SetCertificate(crtfile,keyfile);
+	DTLSConnection::SetCertificate(config->tlsCert.c_str(),config->tlsKey.c_str());
 	//Log
-	Log("-Set SSL certificate files [crt:\"%s\",key:\"%s\"]\n",crtfile,keyfile);
+	Log("-Set SSL certificate files [crt:\"%s\",key:\"%s\"]\n",config->tlsCert.c_str(),config->tlsKey.c_str());
 
 	//Init DTLS
 	if (DTLSConnection::ClassInit()) {
@@ -734,10 +482,10 @@ int main(int argc,char **argv)
 	JSR309Manager	jsr309Manager;
 	//Le client du speech-server : ses flux passent par le réacteur de wsServer.
 	//Déclaré ici, avant le premier goto server_init_failed.
-	SpeechService	speech(wsServer,speechUrl,speechStreamingUrl,speechAccount);
+	SpeechService	speech(wsServer,config->speechUrl,config->speechStreamingUrl,config->speechAccount);
 
 #ifdef MOTELI
-	McuRabbitServer rqServer(cnxString, queueName);
+	McuRabbitServer rqServer(config->moteliHost.empty() ? NULL : config->moteliHost.c_str(), config->moteliQueue.c_str());
 	McuRabbitHandler rqHandler(&mcu);
 #endif
 
@@ -759,14 +507,14 @@ int main(int argc,char **argv)
 	geventHandlers[1] = &xmleventmcu;
 	
 	//And default status hanlder
-	StatusHandler status(&mcu,&jsr309Manager,startedAt,eventQueueExpires,&speech);
+	StatusHandler status(&mcu,&jsr309Manager,startedAt,config->eventQueueExpiresSecs,&speech);
 
 	//Init de mcu
-	mcu.Init(&xmleventmcu,eventQueueExpires);
+	mcu.Init(&xmleventmcu,config->eventQueueExpiresSecs);
 	//Init the broadcaster
 	broadcaster.Init();
 	//INit the jsr309
-	jsr309Manager.Init(&xmleventjsr309,eventQueueExpires);
+	jsr309Manager.Init(&xmleventjsr309,config->eventQueueExpiresSecs);
 	jsr309Manager.SetSpeechService(speech.IsConfigured() ? &speech : NULL);
 
 	//Add the rtmp application from the mcu to the rtmp server
@@ -795,25 +543,22 @@ int main(int argc,char **argv)
 	server.AddHandler("/status/general",&status);
         server.AddHandler("/status/mcu",&mcustatus);
 	//Init the rtmp server
-	if (! rtmpServer.Init(rtmpPort)) goto server_init_failed;
+	if (! rtmpServer.Init(config->rtmpPort)) goto server_init_failed;
 
 	//Set port ramge
-	if (!RTPSession::SetPortRange(minPort,maxPort))
+	if (!RTPSession::SetPortRange(config->rtpMinPort,config->rtpMaxPort))
 		//Using default ones
 		Log("-RTPSession using default port range [%d,%d]\n",RTPSession::GetMinPort(),RTPSession::GetMaxPort());
 
 	//Set default video mixer vad period
-	VideoMixer::SetVADDefaultChangePeriod(vadPeriod);
+	VideoMixer::SetVADDefaultChangePeriod(config->vadPeriodMs);
 
-	//WebSocket TLS : fournir un certificat/clé active automatiquement wss:// ;
-	//défauts sur les mêmes fichiers PEM que DTLS (mcu.crt/mcu.key).
-	if (wsCrtFile || wsKeyFile) wsSecure = true;
-	if (!wsCrtFile) wsCrtFile = crtfile;
-	if (!wsKeyFile) wsKeyFile = keyfile;
-	if (wsSecure)
+	//WebSocket TLS : seul [websocket] secure active wss:// ; certificat et clé
+	//par défaut sont ceux de [tls].
+	if (config->websocketSecure)
 	{
-		wsServer.SetSecure(true, wsCrtFile, wsKeyFile);
-		Log("-WebSocket secure (wss://) enabled [crt:\"%s\",key:\"%s\"]\n", wsCrtFile, wsKeyFile);
+		wsServer.SetSecure(true, config->websocketCert.c_str(), config->websocketKey.c_str());
+		Log("-WebSocket secure (wss://) enabled [crt:\"%s\",key:\"%s\"]\n", config->websocketCert.c_str(), config->websocketKey.c_str());
 	} else {
 		Log("-WebSocket in clear mode (ws://)\n");
 	}
@@ -822,26 +567,26 @@ int main(int argc,char **argv)
 	//l'on appelle (jambes texte sortantes), et non ce que l'on présente. Le
 	//contexte est bâti ICI : une autorité illisible doit se voir au démarrage,
 	//pas au premier appel réel.
-	if (!WebSocketTlsTransport::SetClientConfig(wsClientVerify, wsClientCa ? wsClientCa : ""))
+	if (!WebSocketTlsTransport::SetClientConfig(config->websocketClientVerify, config->websocketClientCa))
 	{
 		Error("-MCU cannot start: unusable WebSocket client TLS configuration [ca:\"%s\"]\n",
-		      wsClientCa ? wsClientCa : "");
+		      config->websocketClientCa.c_str());
 		goto server_init_failed;
 	}
-	if (!wsClientVerify)
+	if (!config->websocketClientVerify)
 		Log("-WebSocket client: peer certificate verification DISABLED\n");
-	else if (wsClientCa)
-		Log("-WebSocket client: extra CA [\"%s\"]\n", wsClientCa);
+	else if (!config->websocketClientCa.empty())
+		Log("-WebSocket client: extra CA [\"%s\"]\n", config->websocketClientCa.c_str());
 
 	//Init web socket server
-	if ( ! wsServer.Init(wsPort) ) goto server_init_failed;
+	if ( ! wsServer.Init(config->websocketPort) ) goto server_init_failed;
 	
-	if (wsHost)
-		WSEndpoint::SetLocalHost(wsHost);
+	if (!config->websocketHost.empty())
+		WSEndpoint::SetLocalHost(const_cast<char*>(config->websocketHost.c_str()));
 
-	WSEndpoint::SetLocalPort(wsPort);
+	WSEndpoint::SetLocalPort(config->websocketPort);
 	//Le schéma que GetMediaCandidates annoncera : ws:// ou wss://, sur le même port.
-	WSEndpoint::SetLocalSecure(wsSecure);
+	WSEndpoint::SetLocalSecure(config->websocketSecure);
 	//Le serveur qui ouvrira les jambes texte SORTANTES (mode client, où le
 	//mediaserver joue le navigateur). Le même réacteur tient les deux sens.
 	WSEndpoint::SetServer(&wsServer);
@@ -851,7 +596,7 @@ int main(int argc,char **argv)
 	speech.Start();
 
 #ifdef MOTELI
-	if(cnxString) rqServer.Start(&rqHandler);
+	if(!config->moteliHost.empty()) rqServer.Start(&rqHandler);
 #endif
 	//Run it
 	server.Start();

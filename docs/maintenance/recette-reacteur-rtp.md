@@ -195,7 +195,7 @@ réacteur — ce n'est pas une bonne nouvelle, c'est un lot qui n'a rien fait.
    ses sockets. Aucun `descripteur invalide` ni `handler encore inscrit` dans le
    journal.
 6. **Contrôle de débit.** Rejouer une séance de mesure BWE (protocole complet
-   dans `mcu/tests/tools/README.md` : binaire lancé avec `-d`,
+   dans `mcu/tests/tools/README.md` : binaire lancé avec `[log] debug = true`,
    `netem_scenario.sh` pour la dégradation, `bwe_report.py` pour le
    dépouillement) et comparer : nombre de TMMBR émis, trames clés par minute,
    débit acquitté. La réception du RTCP a changé de thread — c'est le risque R8.
@@ -236,9 +236,29 @@ Signaux d'alerte dans `/var/log/mcu.log` :
    rien.
 3. `StopReceiving` puis `StartReceiving` sur la même jambe, 5 fois : pas de
    blocage, pas de thread orphelin. Se pilote en XML-RPC sans aucun pair, donc
-   **sur une instance à part** (`bin/debug/mcu --http-port 9091 --rtmp-port 1936
-   --websocket-port 8101 --min-rtp-port 40000 --max-rtp-port 40999 -d`) : le
-   serveur partagé garde son contrôleur, et une erreur de pilotage ne coûte rien.
+   **sur une instance à part** : le serveur partagé garde son contrôleur, et une
+   erreur de pilotage ne coûte rien. Cette instance lit son propre fichier, par
+   exemple `/tmp/recette.toml` :
+
+   ```toml
+   [log]
+   debug = true
+
+   [control]
+   port = 9091
+
+   [rtmp]
+   port = 1936
+
+   [websocket]
+   port = 8101
+
+   [rtp]
+   min_port = 40000
+   max_port = 40999
+   ```
+
+   Lancement : `bin/debug/mcu --config /tmp/recette.toml`.
    Attendu : `StartReceiving` de l'ordre de la milliseconde, et un total de
    threads qui ne monte pas cycle après cycle.
 

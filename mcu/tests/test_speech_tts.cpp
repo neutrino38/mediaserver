@@ -46,9 +46,9 @@ protected:
 		close(probe);
 
 		std::string error;
-		auto parsed = SpeechConfig::Parse(R"({"control": {"allow": ["127.0.0.0/8"]},
-			"mistral": {"url": "http://127.0.0.1:)" + std::to_string(fakePort) + R"("},
-			"voices": [{"alias": "fr-homme", "lang": "fr", "voiceId": "v-1"}])" + extraConfig + "}", error);
+		auto parsed = SpeechConfig::Parse("[control]\nallow = [\"127.0.0.0/8\"]\n"
+			"[mistral]\nurl = \"http://127.0.0.1:" + std::to_string(fakePort) + "\"\n"
+			"[[voices]]\nalias = \"fr-homme\"\nlang = \"fr\"\nvoice_id = \"v-1\"\n" + extraConfig, error);
 		ASSERT_TRUE(parsed) << error;
 		config = std::make_unique<SpeechConfigHolder>(parsed);
 
@@ -291,7 +291,7 @@ TEST_F(SpeechTts, AFailingMistralCloses1013)
 
 TEST_F(SpeechTts, TypingSilenceSendsAPhraseWithoutPunctuation)
 {
-	Start(R"(, "tts": {"phraseSilenceMs": 200})");
+	Start("[tts]\nphrase_silence_ms = 200\n");
 	WsClient client;
 	Open(client);
 

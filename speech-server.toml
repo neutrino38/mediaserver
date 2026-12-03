@@ -1,0 +1,71 @@
+# /etc/mediaserver/speech-server.toml — configuration de speech-server.
+#
+# Une clé absente prend sa valeur par défaut. Une clé inconnue est une erreur,
+# comme une valeur du mauvais type ou hors bornes : le serveur refuse alors de
+# démarrer et nomme la ligne fautive. Pour vérifier le fichier et la clé :
+#   /opt/ives/bin/speech-server --config /etc/mediaserver/speech-server.toml --check
+#
+# « systemctl reload speech-server » relit ce fichier. Les clés de [control],
+# [streaming] et [mistral] demandent un redémarrage : un reload les ignore et
+# le dit dans le journal. Les autres s'appliquent aux nouvelles sessions.
+# Voir docs/SPEECH-SERVER.md.
+
+[control]
+# Port de contrôle : le mediaserver y demande ses jetons. IPv4 seulement.
+listen = "0.0.0.0"
+port = 9200
+# Adresses ou réseaux (CIDR) autorisés à demander un jeton. Obligatoire, non vide.
+allow = ["127.0.0.1"]
+
+[streaming]
+# Port de streaming : les flux audio et texte, en WebSocket.
+listen = "::"
+port = 9201
+# true : wss:// au lieu de ws://, avec ce certificat et cette clé.
+secure = false
+cert = "/etc/mediaserver/mcu.crt"
+key = "/etc/mediaserver/mcu.key"
+
+[mistral]
+url = "https://api.mistral.ai"
+# Appels Mistral simultanés, de 1 à 64. Au-delà, les demandes attendent leur tour.
+workers = 10
+# Période, en secondes, de la sonde qui vérifie que Mistral répond. 0 : jamais.
+#probe_secs = 30
+# Fichier de la clé Mistral, lu quand systemd ne fournit pas de credential.
+# Par défaut, la copie que l'unité pose avant chaque démarrage.
+#key_file = "/run/speech-server/api.key"
+
+[limits]
+# Sessions simultanées par fonction. 0 coupe la fonction.
+max_sessions = { asr = 20, tts = 20, comp = 20, pred = 0 }
+# Un flux sans message du client pendant idle_secs est fermé.
+idle_secs = 60
+max_session_secs = 3600
+
+# Les voix de synthèse : un bloc [[voices]] par voix.
+# La première voix d'une langue est sa voix par défaut.
+[[voices]]
+alias = "fr-homme"
+lang = "fr"
+voice_id = "en_paul_neutral"
+
+[tts]
+model = "voxtral-mini-tts-3-0"
+# Silence de frappe, en millisecondes, après lequel le texte accumulé part
+# en synthèse.
+phrase_silence_ms = 1500
+
+[asr]
+model = "voxtral-mini-transcribe-realtime-3-0"
+# vad et silence_ms sont réservés : acceptés, sans effet dans cette version.
+vad = false
+silence_ms = 1500
+# Pause au-delà de laquelle la session Mistral est fermée, de 1 à 55 secondes.
+pause_close_secs = 30
+
+[comp]
+model = "mistral-small-latest"
+
+[pred]
+model = "mistral-small-latest"

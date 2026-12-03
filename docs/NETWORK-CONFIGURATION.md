@@ -55,24 +55,47 @@ côté le média doit passer.
 
 ## 2. Où s'écrit la configuration
 
-Toutes les options réseau sont des **options de ligne de commande**, et sous
-systemd elles vivent dans la variable `OPTIONS` du fichier
-`/etc/sysconfig/mediaserver` :
+Tous les réglages du mediaserver vivent dans un fichier TOML :
+`/etc/mediaserver/mediaserver.toml`. Les réglages réseau sont dans la section
+`[network]` :
 
-```sh
-# /etc/sysconfig/mediaserver
-OPTIONS="--public-ip 198.51.100.7"
+```toml
+# /etc/mediaserver/mediaserver.toml
+[network]
+public_ip = ["198.51.100.7"]
 ```
 
-Puis :
+Le paquet installe ce fichier avec toutes les clés en commentaire, chacune avec
+sa valeur par défaut. Une clé absente prend sa valeur par défaut.
+
+La ligne de commande ne porte aucun réglage. Elle accepte seulement
+`--config <fichier>`, `--check`, `--hwprobe` et `-h` / `--help`. L'unité systemd
+lance :
 
 ```sh
+/opt/ives/bin/mediaserver --config /etc/mediaserver/mediaserver.toml
+```
+
+Le serveur ne relit pas son fichier en marche. Après une modification :
+
+```sh
+/opt/ives/bin/mediaserver --config /etc/mediaserver/mediaserver.toml --check   # 0 = fichier valide
 systemctl restart mediaserver
 journalctl -u mediaserver -n 40      # ou : tail -n 40 /var/log/mcu.log
 ```
 
-> ⚠️ Ne mettez jamais `-f` dans `OPTIONS` : sous systemd le processus doit rester
-> en avant-plan.
+`--check` lit le fichier, le valide, puis sort sans démarrer le serveur.
+
+Une clé inconnue, un type faux ou une valeur hors bornes empêche le démarrage.
+Le message donne le fichier, la ligne et la colonne :
+
+```
+-MCU cannot start: /etc/mediaserver/mediaserver.toml:14:1: unknown key 'websocket.porte'
+```
+
+Un fichier absent ou invalide arrête le serveur avec le code de sortie 78.
+systemd ne le relance pas : il faut corriger le fichier. Un argument inconnu
+sur la ligne de commande donne le code de sortie 64.
 
 **Toute erreur de configuration réseau empêche le démarrage**, avec un message
 qui dit laquelle. C'est délibéré : un serveur qui démarre en annonçant une
@@ -90,7 +113,8 @@ signale, alors qu'un serveur qui refuse de démarrer se voit tout de suite.
 | `9090` | TCP | WebSocket (texte temps réel, signalisation Web, BFCP) | les clients Web, si utilisés |
 | `49152`–`65535` | **UDP** | RTP / RTCP : tout l'audio, la vidéo et le texte | **tous les correspondants** |
 
-La plage RTP se règle avec `--min-rtp-port` / `--max-rtp-port`. Elle peut être
+La plage RTP se règle avec les clés `min_port` et `max_port` de la section
+`[rtp]`. Elle peut être
 réduite (une conférence consomme quelques ports par participant et par média —
 compter large, et au moins quelques centaines de ports), mais elle doit être
 ouverte **en UDP et en entrée**, sans quoi le média n'arrive jamais.
@@ -105,7 +129,7 @@ ouverte **en UDP et en entrée**, sans quoi le média n'arrive jamais.
 |---|---|---|
 | Média RTP/RTCP | toutes interfaces | l'adresse du profil demandé par l'appel (cas 3) |
 | RTMP, WebSocket | toutes interfaces | aucune |
-| API de contrôle XML-RPC | toutes interfaces | **l'adresse interne, dès que `--internal-ip` est donnée** (cas 3) |
+| API de contrôle XML-RPC | toutes interfaces | **l'adresse interne, dès que `internal_ip` est renseignée** (cas 3) |
 
 Sauf restriction, toutes les écoutes acceptent **indifféremment IPv4 et IPv6** :
 une seule socket entend les deux familles. Il n'y a donc rien à configurer pour
@@ -127,19 +151,20 @@ plan d'adressage.
 
 ### Configuration
 
-```sh
-OPTIONS="--public-ip 198.51.100.7"
+```toml
+[network]
+public_ip = ["198.51.100.7"]
 ```
 
 C'est tout. L'adresse est liée **et** annoncée ; le média part par l'interface
 qui la porte.
 
-**Vous pouvez aussi ne rien mettre du tout.** Sans `--public-ip` ni
-`--internal-ip`, le serveur résout son propre nom d'hôte (`/etc/hosts` puis DNS,
+**Vous pouvez aussi ne rien mettre du tout.** Quand `public_ip` et
+`internal_ip` sont vides, le serveur résout son propre nom d'hôte (`/etc/hosts` puis DNS,
 enregistrements A et AAAA, IPv4 préférée) et prend la première adresse
 annonçable. Sur une machine bien nommée, c'est le bon résultat.
 
-Préférez néanmoins l'option explicite si :
+Préférez néanmoins la clé explicite si :
 
 - la machine a **plusieurs cartes réseau** — l'auto-détection en choisit une, pas
   forcément la vôtre ;
@@ -153,19 +178,21 @@ Préférez néanmoins l'option explicite si :
 
 Rien de particulier : la famille est déduite de la valeur.
 
-```sh
-OPTIONS="--public-ip 2001:db8:1::7"
+```toml
+[network]
+public_ip = ["2001:db8:1::7"]
 ```
 
-Sur un hôte **uniquement IPv6**, ajoutez `--default-profile publicv6` : sans
+Sur un hôte **uniquement IPv6**, ajoutez `default_profile = "publicv6"` : sans
 cela, un contrôleur qui ne précise rien demandera le profil `publicv4`, qui
 n'existe pas sur cette machine, et tous les appels échoueront.
 
-Les deux familles peuvent coexister — `--public-ip` est répétable, au plus une
-fois par famille :
+Les deux familles peuvent coexister. `public_ip` est une liste, avec au plus
+une adresse par famille :
 
-```sh
-OPTIONS="--public-ip 198.51.100.7 --public-ip 2001:db8:1::7"
+```toml
+[network]
+public_ip = ["198.51.100.7", "2001:db8:1::7"]
 ```
 
 Le serveur porte alors deux profils publics, et c'est le contrôleur qui choisit
@@ -207,23 +234,28 @@ Deux façons, au choix.
 **Vous connaissez l'adresse publique** (le cas normal — c'est vous qui l'avez
 demandée à votre hébergeur) :
 
-```sh
-OPTIONS="--public-ip 192.168.1.10 --nat 198.51.100.7"
+```toml
+[network]
+public_ip = ["192.168.1.10"]
+nat = "198.51.100.7"
 ```
 
-`--public-ip` porte l'adresse **réellement attachée à la machine**, `--nat`
+`public_ip` porte l'adresse **réellement attachée à la machine**, `nat`
 l'adresse **vue de l'extérieur**. Le serveur lie ses sockets sur la première et
 annonce la seconde.
 
 **Vous ne la connaissez pas, ou elle peut changer** :
 
-```sh
-OPTIONS="--public-ip 192.168.1.10 --nat auto --stun-server stun.exemple.fr:3478"
+```toml
+[network]
+public_ip = ["192.168.1.10"]
+nat = "auto"
+stun_server = "stun.exemple.fr:3478"
 ```
 
 Le serveur interroge un serveur STUN au démarrage pour découvrir l'adresse vue de
-l'extérieur. `--stun-server` vaut `stun.l.google.com:19302` par défaut, ce qui
-permet d'essayer l'option sans rien installer — **mais un déploiement de
+l'extérieur. `stun_server` vaut `stun.l.google.com:19302` par défaut, ce qui
+permet d'essayer le réglage sans rien installer — **mais un déploiement de
 production doit poser le sien** : dépendre d'un tiers pour démarrer, c'est un
 point de panne de plus.
 
@@ -235,7 +267,7 @@ l'adresse rend donc faux tout ce qu'il publie — le correspondant émet vers un
 port que le routeur n'a jamais ouvert, et l'appel est parfaitement muet, dans les
 deux sens, sans un mot dans les journaux.
 
-`--nat auto` vérifie donc que les ports sont **conservés**, en sondant deux fois
+`nat = "auto"` vérifie donc que les ports sont **conservés**, en sondant deux fois
 depuis deux ports locaux différents (une seule sonde ne prouverait rien : le NAT
 peut avoir conservé ce port-là par hasard). Si le verdict n'est pas 1:1, le
 serveur **refuse de démarrer** et affiche ce qu'il a observé.
@@ -256,21 +288,22 @@ convient pas.
 
 ### Variante historique (toujours acceptée)
 
-```sh
-OPTIONS="--public-ip 198.51.100.7"      # adresse publique NON portée par la machine
+```toml
+[network]
+public_ip = ["198.51.100.7"]      # adresse publique NON portée par la machine
 ```
 
 Passer directement l'adresse publique alors qu'elle n'est attachée à aucune carte
 du serveur reste valide : le serveur écoute alors sur toutes les interfaces et se
 contente d'annoncer cette adresse. C'est le fonctionnement d'avant l'introduction
-de `--nat`, conservé tel quel pour ne pas casser les installations existantes.
-`--public-ip` + `--nat` est préférable pour un nouveau déploiement : il décrit la
+du NAT déclaré, conservé tel quel pour ne pas casser les installations existantes.
+`public_ip` + `nat` est préférable pour un nouveau déploiement : il décrit la
 réalité (deux adresses distinctes) au lieu de la maquiller, et il fixe l'interface
 d'émission.
 
 ### Pas de NAT en IPv6
 
-`--nat` n'est accepté qu'avec une adresse IPv4 ; l'utiliser sur un profil IPv6
+`nat` n'est accepté qu'avec une adresse IPv4 ; l'utiliser sur un profil IPv6
 est un refus explicite au démarrage. C'est un choix : un déploiement IPv6 correct
 délègue un préfixe et **filtre**, il ne translate pas.
 
@@ -294,8 +327,8 @@ Ne pas confondre avec le NAT du serveur : quand c'est le *client* qui est derri�
 un NAT symétrique, l'adresse qu'il annonce dans son propre SDP est fausse. Le
 mediaserver sait rattraper ce cas (« latching » : il ré-aiguille son envoi vers
 l'adresse d'où il reçoit réellement), mais cela s'active **par appel**, via une
-propriété RTP posée par le contrôleur — ce n'est pas une option de ligne de
-commande. Voir `MCU-API.md` §6.7, `natLatch`.
+propriété RTP posée par le contrôleur — ce n'est pas une clé du fichier de
+configuration. Voir `MCU-API.md` §6.7, `natLatch`.
 
 ---
 
@@ -313,20 +346,23 @@ C'est le fonctionnement en SBC.
 
 ### Configuration
 
-```sh
-OPTIONS="--public-ip 198.51.100.7 --internal-ip 172.16.0.5"
+```toml
+[network]
+public_ip = ["198.51.100.7"]
+internal_ip = ["172.16.0.5"]
 ```
 
-Les deux options sont répétables, **au plus une fois par famille** ; la famille
-est déduite de la valeur, et l'ordre des options n'a aucune importance. Un
-déploiement complet peut donc déclarer jusqu'à quatre adresses :
+Les deux clés sont des listes, avec **au plus une adresse par famille**. La
+famille est déduite de la valeur. L'ordre des adresses dans la liste n'a aucune
+importance. Un déploiement complet peut donc déclarer jusqu'à quatre adresses :
 
-```sh
-OPTIONS="--public-ip 198.51.100.7 --public-ip 2001:db8:1::7 \
-         --internal-ip 172.16.0.5 --internal-ip fd00:1::5"
+```toml
+[network]
+public_ip = ["198.51.100.7", "2001:db8:1::7"]
+internal_ip = ["172.16.0.5", "fd00:1::5"]
 ```
 
-Contraintes propres à `--internal-ip` :
+Contraintes propres à `internal_ip` :
 
 - l'adresse doit être **réellement portée par la machine** — elle sert justement à
   choisir l'interface de service ; une adresse qui n'est sur aucune carte est une
@@ -342,10 +378,10 @@ Contraintes propres à `--internal-ip` :
 
 ### ⚠️ Déclarer un réseau interne **restreint l'API de contrôle**
 
-C'est la conséquence à connaître avant d'ajouter `--internal-ip`.
+C'est la conséquence à connaître avant de renseigner `internal_ip`.
 
 Sans réseau interne déclaré, l'API XML-RPC (port `8080`) écoute sur toutes les
-interfaces. **Dès qu'un `--internal-ip` est donné, elle s'y restreint** : elle
+interfaces. **Dès que `internal_ip` porte une adresse, elle s'y restreint** : elle
 pilote entièrement le serveur média, elle n'a rien à faire sur une interface
 publique.
 
@@ -360,7 +396,7 @@ Deux effets pratiques :
 Le journal est explicite :
 
 ```
--XmlRpcServer: ecoute restreinte au reseau interne [172.16.0.5:8080] (--internal-ip)
+-XmlRpcServer: ecoute restreinte au reseau interne [172.16.0.5:8080] (network.internal_ip)
 ```
 
 Les autres plans (RTMP, WebSocket) continuent d'écouter sur toutes les interfaces.
@@ -376,7 +412,7 @@ nommant le profil (`publicv4`, `publicv6`, `internalv4`, `internalv6`).
 Trois conséquences pour l'exploitant :
 
 1. **Un appel qui ne demande rien obtient le profil par défaut**, c'est-à-dire
-   `publicv4`, ou celui que désigne `--default-profile`. Un contrôleur qui ignore
+   `publicv4`, ou celui que désigne `default_profile`. Un contrôleur qui ignore
    la notion de profil se comporte donc exactement comme avant — mais il
    n'exploitera **jamais** votre adresse interne. Si votre contrôleur ne sait pas
    poser ce paramètre, une configuration à deux adresses ne vous apportera rien :
@@ -390,12 +426,14 @@ Trois conséquences pour l'exploitant :
    la configuration du contrôleur finit toujours par diverger de la réalité du
    serveur.
 
-`--default-profile` sert précisément à débloquer le cas d'un contrôleur qui ne
+`default_profile` sert précisément à débloquer le cas d'un contrôleur qui ne
 sait rien des profils sur une machine où `publicv4` n'existe pas (hôte v6-only,
 ou serveur purement interne) :
 
-```sh
-OPTIONS="--internal-ip 172.16.0.5 --default-profile internalv4"
+```toml
+[network]
+internal_ip = ["172.16.0.5"]
+default_profile = "internalv4"
 ```
 
 Le profil désigné doit être disponible, sinon le serveur refuse de démarrer.
@@ -467,15 +505,15 @@ serveur : adresse annoncée fausse, ou plage UDP fermée en entrée.
 
 | Symptôme | Cause la plus probable | Correction |
 |---|---|---|
-| L'appel s'établit, **aucun son ni image**, dans les deux sens | Le serveur annonce une adresse que le correspondant ne peut pas joindre | Cas 2 : poser `--public-ip <privée> --nat <publique>` |
+| L'appel s'établit, **aucun son ni image**, dans les deux sens | Le serveur annonce une adresse que le correspondant ne peut pas joindre | Cas 2 : poser `public_ip = ["<privée>"]` et `nat = "<publique>"` dans `[network]` |
 | Idem, et le journal montre `bind` = `annoncee` = une adresse privée | NAT non déclaré | idem |
 | Le correspondant **reçoit** mais le serveur ne reçoit rien | Plage UDP RTP fermée en entrée sur le pare-feu | Ouvrir `49152–65535/udp` (ou la plage réglée) |
-| Média muet alors que l'adresse annoncée est bonne | NAT qui translate aussi les **ports** | Passer le routeur en NAT 1:1 ; `--nat auto` le détecte et refuse de démarrer |
+| Média muet alors que l'adresse annoncée est bonne | NAT qui translate aussi les **ports** | Passer le routeur en NAT 1:1 ; `nat = "auto"` le détecte et refuse de démarrer |
 | Le média marchait, puis plus après un changement d'IP publique | L'adresse annoncée est figée au démarrage | Redémarrer le service |
 | Le serveur **refuse de démarrer** | Voir §9 | — |
-| Le contrôleur ne joint plus l'API sur `127.0.0.1:8080` | `--internal-ip` a restreint l'API au réseau interne | Viser l'adresse interne |
+| Le contrôleur ne joint plus l'API sur `127.0.0.1:8080` | `internal_ip` a restreint l'API au réseau interne | Viser l'adresse interne |
 | Tous les appels échouent avec « profil indisponible » | Le contrôleur demande un profil non configuré | Configurer l'adresse correspondante, ou corriger le contrôleur ; `GetNetworkProfiles` dit ce qui existe |
-| Les appels n'empruntent jamais l'adresse interne | Le contrôleur ne pose pas le paramètre de profil | Voir §6, « le contrôleur choisit » ; à défaut, `--default-profile` |
+| Les appels n'empruntent jamais l'adresse interne | Le contrôleur ne pose pas le paramètre de profil | Voir §6, « le contrôleur choisit » ; à défaut, `default_profile` |
 
 ---
 
@@ -485,38 +523,41 @@ Tous ces contrôles sont **bloquants**, et chaque message dit quoi corriger.
 
 | Message | Cause | Correction |
 |---|---|---|
-| `no IP address to announce in the SDP` | Aucune option donnée et le nom d'hôte ne résout sur rien d'annonçable | Poser `--public-ip`, ou corriger `/etc/hosts` / le DNS |
+| `no IP address to announce in the SDP` | `public_ip` et `internal_ip` vides, et le nom d'hôte ne résout sur rien d'annonçable | Renseigner `public_ip`, ou corriger `/etc/hosts` / le DNS |
 | `adresse … non annoncable (loopback, multicast, link-local…)` | Adresse illisible ou inutilisable par un correspondant | Donner une adresse routable |
 | `adresse … attachee a aucune interface locale` | L'adresse interne n'est portée par aucune carte | Vérifier avec `ip addr` |
 | `adresse interne … hors des plages privees v4` | Adresse publique déclarée comme interne | Utiliser une adresse RFC 1918 |
-| `profil … deja renseigne … : une seule adresse par profil` | `--public-ip` (ou `--internal-ip`) donné deux fois dans la même famille | N'en garder qu'une par famille |
-| `--nat auto requires --public-ip <adresse RFC 1918 attachee a l'hote>` | `--nat auto` sans adresse privée locale | Ajouter `--public-ip <adresse privée de la machine>` |
-| `--nat auto: … Un NAT qui translate les ports rend faux TOUS les ports RTP annonces` | Le NAT n'est pas 1:1 | Reconfigurer le routeur en NAT statique sans traduction de port |
-| `--nat auto: …` (échec réseau) | Serveur STUN injoignable | Vérifier `--stun-server` et la sortie UDP |
-| `--nat n'accepte qu'une adresse IPv4 : le NAT IPv6 n'est pas supporte` | `--nat` sur un montage IPv6 | Retirer `--nat` |
-| `--nat donne sans adresse publique v4` | `--nat` sans `--public-ip` IPv4 | Ajouter `--public-ip <adresse locale>` |
-| `profil par defaut … indisponible` / `profil par defaut inconnu` | `--default-profile` mal orthographié ou non configuré | Corriger le nom, ou configurer l'adresse correspondante |
-| `aucun profil d'adressage disponible` | Rien de configurable n'a été trouvé | Poser `--public-ip` ou `--internal-ip` |
+| `profil … deja renseigne … : une seule adresse par profil`, ou `'network.internal_ip' holds two addresses of the same family` | `public_ip` (ou `internal_ip`) porte deux adresses de la même famille | N'en garder qu'une par famille |
+| `network.nat = "auto" requires network.public_ip = ["<adresse RFC 1918 attachee a l'hote>"]` | `nat = "auto"` sans adresse privée locale | Mettre l'adresse privée de la machine dans `public_ip` |
+| `network.nat auto: … Un NAT qui translate les ports rend faux TOUS les ports RTP annonces` | Le NAT n'est pas 1:1 | Reconfigurer le routeur en NAT statique sans traduction de port |
+| `network.nat auto: …` (échec réseau) | Serveur STUN injoignable | Vérifier `stun_server` et la sortie UDP |
+| `nat n'accepte qu'une adresse IPv4 : le NAT IPv6 n'est pas supporte` | `nat` sur un montage IPv6 | Retirer `nat` |
+| `nat donne sans adresse publique v4` | `nat` sans adresse IPv4 dans `public_ip` | Mettre l'adresse locale dans `public_ip` |
+| `profil par defaut … indisponible` / `'network.default_profile' must be publicv4, publicv6, internalv4 or internalv6` | `default_profile` mal orthographié ou non configuré | Corriger le nom, ou configurer l'adresse correspondante |
+| `aucun profil d'adressage disponible` | Rien de configurable n'a été trouvé | Renseigner `public_ip` ou `internal_ip` |
 
 ---
 
-## 10. Récapitulatif des options
+## 10. Récapitulatif des clés
 
-| Option | Défaut | Rôle |
-|---|---|---|
-| `--public-ip <ip>` | auto-détectée | Adresse du côté extérieur. Liée si la machine la porte, annoncée dans le SDP. IPv4 ou IPv6, répétable une fois par famille. |
-| `--nat <ip>` \| `auto` | *(aucune)* | Adresse publique vue de l'extérieur, quand `--public-ip` porte l'adresse locale d'une machine nattée. IPv4 seulement. `auto` la découvre par STUN et vérifie le 1:1. |
-| `--stun-server <hôte[:port]>` | `stun.l.google.com:19302` | Serveur interrogé par `--nat auto`. À remplacer par le vôtre en production. |
-| `--internal-ip <ip>` | *(aucune)* | Adresse du côté interne. Doit être portée par la machine ; privée en IPv4. **Restreint l'API de contrôle à cette adresse.** |
-| `--default-profile <nom>` | `publicv4` | Profil employé par les appels qui n'en demandent aucun. |
-| `--min-rtp-port` / `--max-rtp-port` | `49152` / `65535` | Plage UDP des sessions RTP/RTCP. |
-| `--http-port <port>` | `8080` | Port de l'API de contrôle XML-RPC. |
-| `--rtmp-port <port>` | `1935` | Port RTMP. |
-| `--websocket-port <port>` | `9090` | Port WebSocket. |
-| `--websocket-host <hôte>` | *(aucun)* | Nom d'hôte annoncé dans les URL des endpoints WebSocket. Utile derrière un proxy inverse ou en `wss://`, où le nom public n'est pas celui de la machine. |
+Toutes ces clés vivent dans `/etc/mediaserver/mediaserver.toml`.
 
-Les options non réseau (journalisation, VAD, expiration des files d'événements,
-certificats WebSocket/DTLS) sont décrites dans le `readme.md`.
+| Section | Clé | Défaut | Rôle |
+|---|---|---|---|
+| `[network]` | `public_ip = ["<ip>", …]` | `[]` : auto-détectée | Adresse du côté extérieur. Liée si la machine la porte, annoncée dans le SDP. Littéral IPv4 ou IPv6, ou nom d'hôte. Au plus une adresse par famille. |
+| `[network]` | `nat = "<ip>"` \| `"auto"` | `""` : aucune | Adresse publique vue de l'extérieur, quand `public_ip` porte l'adresse locale d'une machine nattée. IPv4 seulement. `"auto"` la découvre par STUN et vérifie le 1:1. |
+| `[network]` | `stun_server = "<hôte[:port]>"` | `"stun.l.google.com:19302"` | Serveur interrogé par `nat = "auto"`. À remplacer par le vôtre en production. |
+| `[network]` | `internal_ip = ["<ip>", …]` | `[]` : aucune | Adresse du côté interne. Littéral IP, au plus une adresse par famille. Doit être portée par la machine ; privée en IPv4. **Restreint l'API de contrôle à cette adresse.** |
+| `[network]` | `default_profile = "<nom>"` | `"publicv4"` | Profil employé par les appels qui n'en demandent aucun. |
+| `[rtp]` | `min_port` / `max_port` | `49152` / `65535` | Plage UDP des sessions RTP/RTCP. `min_port` vaut au moins 1024, et la plage compte au moins 50 ports. |
+| `[control]` | `port` | `8080` | Port de l'API de contrôle XML-RPC. |
+| `[rtmp]` | `port` | `1935` | Port RTMP. |
+| `[websocket]` | `port` | `9090` | Port WebSocket. |
+| `[websocket]` | `host` | `""` : aucun | Nom d'hôte annoncé dans les URL des endpoints WebSocket. Utile derrière un proxy inverse ou en `wss://`, où le nom public n'est pas celui de la machine. |
+
+Les réglages non réseau (journalisation, VAD, expiration des files d'événements,
+certificats WebSocket/DTLS) sont décrits dans l'exemple commenté
+`/etc/mediaserver/mediaserver.toml`, installé par le paquet.
 
 ---
 
@@ -540,6 +581,6 @@ certificats WebSocket/DTLS) sont décrites dans le `readme.md`.
 
 | Document | Contenu |
 |---|---|
-| `readme.md` | Installation, démarrage, ensemble des options de ligne de commande |
+| `readme.md` | Installation, démarrage |
 | `MCU-API.md` §6.7 bis | Contrat du paramètre `profile` côté API MCU (pour le développeur du contrôleur) |
 | `JSR-309-API.md` §6.7 bis / §6.7 ter | Idem côté API JSR-309, et `GetNetworkProfiles` |

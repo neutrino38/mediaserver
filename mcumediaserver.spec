@@ -18,7 +18,7 @@ BuildRequires: ffmpeg-devel
 BuildRequires: gcc-c++, bzip2-devel, ImageMagick-c++-devel >= 7
 BuildRequires: libsrtp-devel
 BuildRequires: openssl-devel >= 3.0, xmlrpc-c-devel, usrsctp-devel
-BuildRequires: libcurl-devel, json-devel
+BuildRequires: libcurl-devel, json-devel, tomlplusplus-devel
 BuildRequires: systemd-rpm-macros
 %{?systemd_requires}
 
@@ -62,7 +62,6 @@ cd ..
 echo "############################# Install"
 mkdir -p $RPM_BUILD_ROOT/opt/ives/bin/
 mkdir -p $RPM_BUILD_ROOT%{_unitdir}
-mkdir -p $RPM_BUILD_ROOT/etc/sysconfig
 mkdir -p $RPM_BUILD_ROOT/etc/mediaserver
 cd %_topdir
 cd ..
@@ -72,14 +71,14 @@ chmod 750 $RPM_BUILD_ROOT/opt/ives/bin/mediaserver
 cp bin/debug/speech-server $RPM_BUILD_ROOT/opt/ives/bin/speech-server
 chmod 755 $RPM_BUILD_ROOT/opt/ives/bin/speech-server
 cp speech-server.service $RPM_BUILD_ROOT%{_unitdir}/speech-server.service
-cp speech-config.json $RPM_BUILD_ROOT/etc/mediaserver/speech-config.json
+cp speech-server.toml $RPM_BUILD_ROOT/etc/mediaserver/speech-server.toml
 mkdir -p $RPM_BUILD_ROOT/etc/logrotate.d
 cp speech-server.logrotate $RPM_BUILD_ROOT/etc/logrotate.d/speech-server
 mkdir -p $RPM_BUILD_ROOT%{_defaultlicensedir}/mediaserver-speech-%{version}
 cp LICENSE.md $RPM_BUILD_ROOT%{_defaultlicensedir}/mediaserver-speech-%{version}/
 # Unite systemd (remplace l'ancien script SysV /etc/init.d/mediaserver).
 cp mediaserver.service $RPM_BUILD_ROOT%{_unitdir}/mediaserver.service
-cp mediaserver.sysconfig $RPM_BUILD_ROOT/etc/sysconfig/mediaserver
+cp mediaserver.toml $RPM_BUILD_ROOT/etc/mediaserver/mediaserver.toml
 cp mediaserver.logrotate $RPM_BUILD_ROOT/etc/logrotate.d/mediaserver
 cp type-asian.xml $RPM_BUILD_ROOT/etc/mediaserver
 cp certcommunication.sh $RPM_BUILD_ROOT/etc/mediaserver
@@ -95,7 +94,7 @@ cp LICENSE.md LICENSE.libfvad $RPM_BUILD_ROOT%{_defaultlicensedir}/%{name}-%{ver
 %dir /opt/ives/bin
 /opt/ives/bin/mediaserver
 %{_unitdir}/mediaserver.service
-%config(noreplace) /etc/sysconfig/mediaserver
+%config(noreplace) /etc/mediaserver/mediaserver.toml
 %config(noreplace) /etc/logrotate.d/mediaserver
 /etc/mediaserver/type-asian.xml
 %attr(0750,root,root) /etc/mediaserver/certcommunication.sh
@@ -170,15 +169,25 @@ fi
 /opt/ives/bin/speech-server
 %{_unitdir}/speech-server.service
 %dir /etc/mediaserver
-%attr(0640,root,speech) %config(noreplace) /etc/mediaserver/speech-config.json
+%attr(0640,root,speech) %config(noreplace) /etc/mediaserver/speech-server.toml
 %config(noreplace) /etc/logrotate.d/speech-server
 %license %{_defaultlicensedir}/mediaserver-speech-%{version}/LICENSE.md
 
 %changelog
-* Mon Nov 23 2026 Emmanuel BUU <emmanuel.buu@ives.fr>
+* Thu Dec 03 2026 Emmanuel BUU <emmanuel.buu@ives.fr>
 - version 1.20.0
+- mediaserver : tous les reglages dans /etc/mediaserver/mediaserver.toml ;
+  la ligne de commande ne garde que --config, --check, --hwprobe, --help.
+  /etc/sysconfig/mediaserver n'est plus livre ni lu (.rpmsave si modifie)
+- speech-server : configuration dans /etc/mediaserver/speech-server.toml,
+  cles en snake_case ; --api-key-file remplace par [mistral] key_file.
+  speech-config.json n'est plus livre ni lu
+- un fichier absent ou invalide arrete le service (code 78, pas de
+  relance) avec fichier:ligne:colonne. Pas de conversion : reporter
+  l'ancienne configuration a la main (releases/RELEASE-1.20.0.md)
+- BuildRequires tomlplusplus-devel (EPEL, en-tetes seuls)
 - speech-server : quatrieme fonction, pred, qui propose la suite d'un texte
-  en cours de frappe. Coupee par defaut (limits.maxSessions.pred = 0)
+  en cours de frappe. Coupee par defaut (limits.max_sessions.pred = 0)
 
 * Sat Oct 24 2026 Emmanuel BUU <emmanuel.buu@ives.fr>
 - version 1.19.1, release 4

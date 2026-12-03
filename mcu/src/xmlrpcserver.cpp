@@ -127,7 +127,7 @@ int XmlRpcServer::Run()
 		if (listenOn.IsSet())
 			Log("-XmlRpcServer: ecoute sur [%s]\n",bindTo.ToString().c_str());
 		else if (listenAddr.IsSet())
-			Log("-XmlRpcServer: ecoute restreinte au reseau interne [%s:%d] (--internal-ip)\n",
+			Log("-XmlRpcServer: ecoute restreinte au reseau interne [%s:%d] (network.internal_ip)\n",
 			    listenAddr.ToString().c_str(),port);
 		else
 			Log("-XmlRpcServer: ecoute sur toutes les interfaces [:::%d]\n",port);

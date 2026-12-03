@@ -219,7 +219,7 @@ TEST_F(AddressProfilesTest, RefuseUnNatSansAdressePubliqueV4)
 	ASSERT_TRUE(AddressProfiles::SetNat(IPAddress::Parse("198.51.100.7"), error)) << error;
 
 	EXPECT_FALSE(AddressProfiles::Freeze(error));
-	EXPECT_NE(std::string::npos, error.find("--public-ip")) << error;
+	EXPECT_NE(std::string::npos, error.find("public_ip")) << error;
 }
 
 TEST_F(AddressProfilesTest, RefuseDeDemarrerSansAucunProfil)
