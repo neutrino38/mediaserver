@@ -71,10 +71,10 @@ BYTE LumaAt(const PictPtr& pic, int x, int y)
 	return f->data[0][y * f->linesize[0] + x];
 }
 
-std::unique_ptr<Mosaic> MakeMosaic(Mosaic::Type type)
+std::unique_ptr<Mosaic> MakeMosaic(Mosaic::Type type, int size = HD720P)
 {
 	// HD720P : la toile 1280x720 des conférences de test.
-	return std::unique_ptr<Mosaic>(Mosaic::CreateMosaic(type, HD720P));
+	return std::unique_ptr<Mosaic>(Mosaic::CreateMosaic(type, size));
 }
 
 // Remplit les `n` premiers slots avec des trames inW x inH.
@@ -549,13 +549,15 @@ TEST(MosaicComposition, EveryCompositionTypeComposes)
 	for (Mosaic::Type type : types)
 	{
 		SCOPED_TRACE("type=" + std::to_string((int)type));
-		auto m = MakeMosaic(type);
-		FillSlots(*m, Mosaic::GetNumSlotsForType(type), 640, 480);
+		// Taille et format seulement : une toile CIF suffit. La géométrie HD est
+		// couverte par SlotsAlwaysFitInsideTheComposite.
+		auto m = MakeMosaic(type, CIF);
+		FillSlots(*m, Mosaic::GetNumSlotsForType(type), 176, 144);
 
 		PictPtr out = m->GetPict();
 		ASSERT_TRUE(out != nullptr);
-		EXPECT_EQ(1280u, out->GetWidth());
-		EXPECT_EQ(720u,  out->GetHeight());
+		EXPECT_EQ(352u, out->GetWidth());
+		EXPECT_EQ(288u, out->GetHeight());
 		EXPECT_EQ(AV_PIX_FMT_YUV420P, out->GetAVFrame()->format)
 			<< "le sink doit contraindre le composite en yuv420p";
 	}

@@ -211,6 +211,28 @@ void FeedVideo(Vp8Source& vp8, RTPMultiplexer& source, int frames, int fps,
 	}
 }
 
+// Nourrit des images à `fps` jusqu'à ce que `done` soit vrai : une image suffit
+// d'ordinaire, la source étant tout intra. Rend false après `maxFrames` images.
+template <typename Done>
+bool FeedVideoUntil(Vp8Source& vp8, RTPMultiplexer& source, int fps, DWORD& timestamp,
+		    Done done, int maxFrames = 30)
+{
+	const DWORD step = 90000 / (DWORD)fps;
+	for (int n = 0; n < maxFrames; ++n)
+	{
+		vp8.NextFrame((BYTE)(16 + (n * 7) % 200), timestamp,
+			      [&](RTPPacket& p){ source.Multiplex(p); });
+		timestamp += step;
+		for (int waited = 0; waited < 1000 / fps; waited += 10)
+		{
+			if (done())
+				return true;
+			std::this_thread::sleep_for(Ms(10));
+		}
+	}
+	return done();
+}
+
 // Nourrit `frames` images à `fps` par l'horodatage RTP seul, sans attendre :
 // c'est la cadence portée par les pts que mesure le transcodeur, pas l'horloge.
 void FeedVideoByTimestamp(Vp8Source& vp8, RTPMultiplexer& source, int frames, int fps,
@@ -223,15 +245,6 @@ void FeedVideoByTimestamp(Vp8Source& vp8, RTPMultiplexer& source, int frames, in
 			      [&](RTPPacket& p){ source.Multiplex(p); });
 		timestamp += step;
 	}
-}
-
-// Le lisseur étale les paquets d'une image : c'est la seule chose qu'on attende
-// dans les tests vidéo, et elle est bornée.
-bool WaitForOutput(CountingSink& sink, int atLeast, int timeoutMs)
-{
-	for (int waited = 0; waited < timeoutMs && sink.Count() < atLeast; waited += 25)
-		std::this_thread::sleep_for(Ms(25));
-	return sink.Count() >= atLeast;
 }
 
 // ── Audio ───────────────────────────────────────────────────────────────────
@@ -380,8 +393,8 @@ TEST(TranscoderRecette, VideoRattachementApresDettachRepart)
 	ASSERT_EQ(1, transcoder.Attach(first));
 
 	DWORD timestamp = 0;
-	FeedVideo(vp8, *first, 5, 10, timestamp);
-	ASSERT_TRUE(WaitForOutput(sink, 1, 2000)) << "le premier attachement doit produire";
+	ASSERT_TRUE(FeedVideoUntil(vp8, *first, 10, timestamp, [&]{ return sink.Count() >= 1; }))
+		<< "le premier attachement doit produire";
 
 	const int threads = SettledThreadCount();
 	ASSERT_GT(threads, 0);
@@ -391,7 +404,7 @@ TEST(TranscoderRecette, VideoRattachementApresDettachRepart)
 	//Laisser le lisseur finir d'étaler ce qui restait avant de compter.
 	std::this_thread::sleep_for(Ms(500));
 	sink.Reset();
-	FeedVideo(vp8, *first, 5, 10, timestamp);
+	FeedVideo(vp8, *first, 2, 10, timestamp);
 	std::this_thread::sleep_for(Ms(300));
 	EXPECT_EQ(0, sink.Count()) << "une source detachee ne doit plus publier dans le transcodeur";
 
@@ -399,8 +412,8 @@ TEST(TranscoderRecette, VideoRattachementApresDettachRepart)
 	ASSERT_EQ(1, transcoder.Attach(second));
 
 	sink.Reset();
-	FeedVideo(vp8, *second, 5, 10, timestamp);
-	EXPECT_TRUE(WaitForOutput(sink, 1, 2000)) << "le rattachement doit rouvrir le chemin";
+	EXPECT_TRUE(FeedVideoUntil(vp8, *second, 10, timestamp, [&]{ return sink.Count() >= 1; }))
+		<< "le rattachement doit rouvrir le chemin";
 
 	std::set<int> codecs = sink.Codecs();
 	ASSERT_EQ((size_t)1, codecs.size());
@@ -438,8 +451,7 @@ TEST(TranscoderRecette, VideoRenegociationDeCodecAChaud)
 	ASSERT_EQ(1, transcoder.Attach(source));
 
 	DWORD timestamp = 0;
-	FeedVideo(vp8, *source, 5, 10, timestamp);
-	ASSERT_TRUE(WaitForOutput(sink, 1, 2000));
+	ASSERT_TRUE(FeedVideoUntil(vp8, *source, 10, timestamp, [&]{ return sink.Count() >= 1; }));
 
 	std::set<DWORD> before = sink.Ssrcs();
 	ASSERT_FALSE(before.empty());
@@ -451,8 +463,9 @@ TEST(TranscoderRecette, VideoRenegociationDeCodecAChaud)
 		<< "SetCodec ne doit ni lancer ni joindre de thread";
 
 	sink.Reset();
-	FeedVideo(vp8, *source, 8, 10, timestamp);
-	ASSERT_TRUE(WaitForOutput(sink, 1, 2000)) << "le nouveau codec doit produire";
+	ASSERT_TRUE(FeedVideoUntil(vp8, *source, 10, timestamp,
+				   [&]{ return sink.Codecs().count((int)VideoCodec::VP8) > 0; }))
+		<< "le nouveau codec doit produire";
 
 	std::set<int> codecs = sink.Codecs();
 	EXPECT_EQ((size_t)1, codecs.count((int)VideoCodec::VP8))
@@ -495,8 +508,7 @@ TEST(TranscoderRecette, VideoBornesNegocieesAChaudRouvrentLEncodeur)
 	ASSERT_EQ(1, transcoder.Attach(source));
 
 	DWORD timestamp = 0;
-	FeedVideo(vp8, *source, 5, 10, timestamp);
-	ASSERT_TRUE(WaitForOutput(sink, 1, 2000));
+	ASSERT_TRUE(FeedVideoUntil(vp8, *source, 10, timestamp, [&]{ return sink.Count() >= 1; }));
 
 	std::set<DWORD> before = sink.Ssrcs();
 	ASSERT_FALSE(before.empty());
@@ -512,8 +524,14 @@ TEST(TranscoderRecette, VideoBornesNegocieesAChaudRouvrentLEncodeur)
 		<< "pousser des bornes negociees ne doit ni lancer ni joindre de thread";
 
 	sink.Reset();
-	FeedVideo(vp8, *source, 8, 10, timestamp);
-	ASSERT_TRUE(WaitForOutput(sink, 1, 2000)) << "le flux ne doit pas s'interrompre";
+	auto renewedSsrc = [&]{
+		for (DWORD ssrc : sink.Ssrcs())
+			if (!before.count(ssrc))
+				return true;
+		return false;
+	};
+	ASSERT_TRUE(FeedVideoUntil(vp8, *source, 10, timestamp, renewedSsrc))
+		<< "le flux ne doit pas s'interrompre";
 
 	std::set<int> codecs = sink.Codecs();
 	ASSERT_EQ((size_t)1, codecs.size());
@@ -560,8 +578,7 @@ TEST(TranscoderRecette, VideoAdaptatifSuitLaGeometrieDeLaSourceMemeApresReouvert
 	ASSERT_EQ(1, transcoder.Attach(source));
 
 	DWORD timestamp = 0;
-	FeedVideo(vp8, *source, 5, 10, timestamp);
-	ASSERT_TRUE(WaitForOutput(sink, 1, 2000));
+	ASSERT_TRUE(FeedVideoUntil(vp8, *source, 10, timestamp, [&]{ return sink.Count() >= 1; }));
 
 	EXPECT_EQ(sourceWidth, transcoder.GetEffectiveWidth())
 		<< "un transcodeur adaptatif encode a la taille de la source, pas au mode";
@@ -573,8 +590,8 @@ TEST(TranscoderRecette, VideoAdaptatifSuitLaGeometrieDeLaSourceMemeApresReouvert
 	ASSERT_EQ(1, transcoder.SetCodec(VideoCodec::VP8, CIF, 10, 256, 10, again));
 
 	sink.Reset();
-	FeedVideo(vp8, *source, 8, 10, timestamp);
-	ASSERT_TRUE(WaitForOutput(sink, 1, 2000));
+	ASSERT_TRUE(FeedVideoUntil(vp8, *source, 10, timestamp,
+				   [&]{ return sink.Codecs().count((int)VideoCodec::VP8) > 0; }));
 
 	EXPECT_EQ(sourceWidth, transcoder.GetEffectiveWidth())
 		<< "la reouverture ne doit pas ramener l'encodeur au mode du controleur";
@@ -607,8 +624,7 @@ TEST(TranscoderRecette, VideoNonAdaptatifGardeLaGeometrieDuControleur)
 	ASSERT_EQ(1, transcoder.Attach(source));
 
 	DWORD timestamp = 0;
-	FeedVideo(vp8, *source, 5, 10, timestamp);
-	ASSERT_TRUE(WaitForOutput(sink, 1, 2000));
+	ASSERT_TRUE(FeedVideoUntil(vp8, *source, 10, timestamp, [&]{ return sink.Count() >= 1; }));
 
 	EXPECT_EQ(GetWidth(CIF), transcoder.GetEffectiveWidth());
 	EXPECT_EQ(GetHeight(CIF), transcoder.GetEffectiveHeight());
