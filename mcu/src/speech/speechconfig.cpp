@@ -121,7 +121,7 @@ void Read(ConfigSection root, SpeechConfig& config)
 	asr.String("model", config.asrModel, false);
 	asr.Bool("vad", config.asrVad);
 	asr.Int("silence_ms", config.asrSilenceMs, 0, 60000);
-	// Mistral closes a silent session after about 60 s (SPEC §4.2).
+	// Mistral closes a silent session after about 60 s.
 	asr.Int("pause_close_secs", config.asrPauseCloseSecs, 1, 55);
 	asr.RejectUnknown();
 

@@ -7,7 +7,7 @@
 #include <string>
 
 /**
- * What Mistral bills, since start-up, in its own units (SPEC §6.4): the
+ * What Mistral bills, since start-up, in its own units: the
  * operator derives the cost without keeping a second ledger. Thread-safe.
  */
 class UsageCounters

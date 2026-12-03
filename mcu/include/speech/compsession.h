@@ -9,7 +9,7 @@
 #include "speech/speechsession.h"
 
 /**
- * comp (SPEC §7.5): `check` in, `checked` out. The server corrects and keeps
+ * comp: `check` in, `checked` out. The server corrects and keeps
  * nothing between two checks; the client splits, asks, validates, then sends
  * the text in T.140.
  *

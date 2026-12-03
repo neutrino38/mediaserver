@@ -1,6 +1,6 @@
 /**
  * test_speech_comp_reference.cpp — the comp prompt against the real Mistral,
- * on ten reference phrases (SPEC §14.4). Out of `make check`: it needs the
+ * on ten reference phrases. Out of `make check`: it needs the
  * network and a key. Run it by hand before any change of prompt or model:
  *
  *   MISTRAL_API_KEY_FILE=~/.config/mistral/api.key make -C mcu check-speech-comp

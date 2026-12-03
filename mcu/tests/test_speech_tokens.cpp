@@ -1,5 +1,5 @@
 /**
- * test_speech_tokens.cpp — streaming tokens (SPEC §6.2): opaque, single use,
+ * test_speech_tokens.cpp — streaming tokens: opaque, single use,
  * one function, bounded life.
  */
 #include <gtest/gtest.h>

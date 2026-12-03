@@ -1,5 +1,5 @@
 /**
- * test_speech_config.cpp — speech-server.toml (SPEC §8.2, CONFIG-TOML §4): defaults,
+ * test_speech_config.cpp — speech-server.toml (CONFIG-TOML §4): defaults,
  * strictness, positions, and the IPv4-only control port.
  */
 #include <gtest/gtest.h>

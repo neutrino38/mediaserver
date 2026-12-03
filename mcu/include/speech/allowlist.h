@@ -6,7 +6,7 @@
 #include "ipaddress.h"
 
 /**
- * Addresses and CIDR prefixes allowed on the control port (SPEC §6.1).
+ * Addresses and CIDR prefixes allowed on the control port.
  */
 class AllowList
 {

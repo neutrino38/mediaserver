@@ -5,8 +5,7 @@
 > et la recette.
 > Cadrage validé le 2026-10-19.
 > Version cible : 1.19.0. C'est le lot 6 de la
-> [SPEC speech-server](../SPEECH-SERVER/SPEC.md) (§12, §13.8), qu'elle
-> détaille et remplace.
+> conception de speech-server, qu'elle détaille et remplace.
 > Prérequis : `speech-server` livré (lots 0 à 5, release 1.18.0), et le
 > client WebSocket (`WebSocketServer::Connect`), fusionné en 1.18.0.
 >

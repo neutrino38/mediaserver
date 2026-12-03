@@ -9,7 +9,7 @@
 #include "speech/speechfunction.h"
 
 /**
- * speech-server.toml (SPEC §8.2, docs/conception/CONFIG-TOML/SPEC.md §4),
+ * speech-server.toml (docs/conception/CONFIG-TOML/SPEC.md §4),
  * immutable once parsed.
  *
  * A missing key takes its default; an unknown key is an error, so that a typo

@@ -8,7 +8,7 @@
 > Ce document ne garde que la **conférence**. Le reste est décrit ailleurs,
 > une seule fois :
 > - le serveur, son protocole et le découpage en phrases :
->   [SPEC speech-server](../SPEECH-SERVER/SPEC.md) (§7.3) ;
+>   [docs/SPEECH-SERVER.md](../../SPEECH-SERVER.md) (§8.3) ;
 > - le client speech du mediaserver (jetons, flux, reprise) et tout le
 >   JSR-309 : [SPEC SpeechProcessor](../SPEECH-PROCESSOR/SPEC.md).
 >

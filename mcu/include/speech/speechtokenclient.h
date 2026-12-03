@@ -7,7 +7,7 @@
 #include "speech/taskpool.h"
 
 /**
- * The mediaserver side of POST /control/token (speech-server SPEC §6.2): one
+ * The mediaserver side of POST /control/token: one
  * token per stream opening, since a token is used once.
  *
  * The request is a blocking libcurl call: it runs in the TaskPool, never on

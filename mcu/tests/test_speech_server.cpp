@@ -1,5 +1,5 @@
 /**
- * test_speech_server.cpp — the speech-server binary itself (SPEC §8, §14.1):
+ * test_speech_server.cpp — the speech-server binary itself:
  * what stops it from starting, SIGHUP, SIGTERM. `make check` builds the binary
  * first and passes its path in SPEECH_SERVER_BIN.
  */

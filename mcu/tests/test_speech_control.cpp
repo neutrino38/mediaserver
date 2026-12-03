@@ -1,5 +1,5 @@
 /**
- * test_speech_control.cpp — the speech-server control port (SPEC §6, §14.1):
+ * test_speech_control.cpp — the speech-server control port:
  * IP filter, token creation, voices, status. A real Abyss server on loopback.
  */
 #include <gtest/gtest.h>

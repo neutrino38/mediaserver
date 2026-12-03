@@ -1,6 +1,6 @@
 /**
  * speech-server: ASR, TTS and text completion by Mistral AI, served over
- * WebSocket (docs/conception/SPEECH-SERVER/SPEC.md).
+ * WebSocket (docs/SPEECH-SERVER.md).
  */
 #include <getopt.h>
 #include <pthread.h>
@@ -42,7 +42,7 @@ const char* DefaultConfigPath = "/etc/mediaserver/speech-server.toml";
 // RestartPreventExitStatus=, retrying cannot fix the file or the key.
 const int ExitConfig = 78;
 
-// The key file must be readable by its owner only (SPEC §8.1).
+// The key file must be readable by its owner only.
 bool ReadApiKey(const std::string& path, std::string& key, std::string& error)
 {
 	struct stat st;

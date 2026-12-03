@@ -1,6 +1,5 @@
 /**
- * test_speech_pred.cpp — pred (docs/conception/TEXT-PREDICTION/SPEC.md §5,
- * §10.1): the reading of the model's answer, and the predict/predicted
+ * test_speech_pred.cpp — pred: the reading of the model's answer, and the predict/predicted
  * exchange against a local fake of the Mistral chat. No network.
  */
 #include <gtest/gtest.h>

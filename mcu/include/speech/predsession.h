@@ -9,7 +9,7 @@
 #include "speech/speechsession.h"
 
 /**
- * pred (TEXT-PREDICTION SPEC §5): `predict` in, `predicted` out. The server
+ * pred: `predict` in, `predicted` out. The server
  * suggests what follows the text being typed and keeps nothing between two
  * requests: the client sends the text and the last turns each time.
  *

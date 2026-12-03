@@ -110,8 +110,7 @@ The prediction prompt has the same kind of check, on the dialogs of
 MISTRAL_API_KEY_FILE=~/.config/mistral/api.key make -C mcu check-speech-pred
 ```
 
-Installation, configuration and API: `docs/SPEECH-SERVER.md`. Design:
-`docs/conception/SPEECH-SERVER/SPEC.md`.
+Installation, configuration and API: `docs/SPEECH-SERVER.md`.
 
 ### Incremental rebuild
 

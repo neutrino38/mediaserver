@@ -1,5 +1,5 @@
 /**
- * test_speech_allowlist.cpp — the control port allow list (SPEC §6.1).
+ * test_speech_allowlist.cpp — the control port allow list.
  */
 #include <gtest/gtest.h>
 

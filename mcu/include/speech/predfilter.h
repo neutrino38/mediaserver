@@ -5,8 +5,8 @@
 #include <vector>
 
 /**
- * Turns the model's answer into suggestions (TEXT-PREDICTION SPEC §5.3,
- * §5.4). A pure class.
+ * Turns the model's answer into suggestions.
+ * A pure class.
  *
  * The model gives continuations; this class bounds them and makes them start
  * where the text typed stops. The word being typed is the last run of

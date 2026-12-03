@@ -7,8 +7,8 @@
 #include "speech/speechfunction.h"
 
 /**
- * Last success and last failure of each Mistral service, for /status/general
- * (SPEC §6.4). Thread-safe.
+ * Last success and last failure of each Mistral service, for /status/general.
+ * Thread-safe.
  */
 class BackendHealth
 {
