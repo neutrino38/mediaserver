@@ -1,0 +1,113 @@
+# /etc/mediaserver/mediaserver.toml — configuration du mediaserver.
+#
+# Chaque clé est écrite ici en commentaire, avec sa valeur par défaut.
+# Pour changer un réglage, retirer le « # » devant la clé et changer la valeur.
+# Une clé absente prend sa valeur par défaut : un fichier vide est valide.
+#
+# Une clé inconnue est une erreur, comme une valeur du mauvais type ou hors
+# bornes : le serveur refuse alors de démarrer et nomme la ligne fautive.
+# Pour vérifier le fichier sans démarrer :
+#   /opt/ives/bin/mediaserver --config /etc/mediaserver/mediaserver.toml --check
+#
+# Le serveur ne relit pas ce fichier en marche : redémarrer le service après
+# une modification (systemctl restart mediaserver).
+
+[log]
+# Journal de débogage.
+#debug = false
+
+[control]
+# Port de l'API de contrôle XML-RPC (/mcu, /jsr309) et de /status/general.
+#port = 8080
+
+[rtmp]
+#port = 1935
+
+[tls]
+# Certificat PEM du serveur, et sa clé privée. Ils servent au DTLS des appels
+# WebRTC, et à wss:// quand [websocket] n'en donne pas d'autres.
+#cert = "/etc/mediaserver/mcu.crt"
+#key = "/etc/mediaserver/mcu.key"
+
+[websocket]
+#port = 9090
+# Nom annoncé dans les URL des endpoints WebSocket.
+# Vide : l'adresse annoncée du profil d'adressage.
+#host = ""
+# true : wss:// au lieu de ws://. C'est la seule clé qui active wss://.
+#secure = false
+# Certificat et clé propres à wss://. Par défaut, ceux de [tls].
+#cert = "/etc/mediaserver/mcu.crt"
+#key = "/etc/mediaserver/mcu.key"
+
+[websocket.client]
+# Les jambes WebSocket sortantes : le mediaserver appelle un serveur wss://.
+# false : ne pas vérifier le certificat du serveur appelé. Pour les tests seulement.
+#verify = true
+# Autorité (PEM) acceptée en plus du magasin système.
+#ca = ""
+
+[rtp]
+# Plage des ports RTP et RTCP. Au moins 50 ports, à partir de 1024.
+#min_port = 49152
+#max_port = 65535
+
+[network]
+# Les profils d'adressage : voir docs/NETWORK-CONFIGURATION.md.
+#
+# Adresse annoncée dans le SDP (ligne c= et candidats ICE) : un littéral IPv4
+# ou IPv6, ou un nom d'hôte. Au plus une adresse par famille.
+# OBLIGATOIRE derrière un NAT : sans elle, le serveur annonce l'adresse de son
+# nom d'hôte, donc l'adresse privée, et aucun média ne passe.
+# Vide, avec internal_ip vide aussi : l'adresse est détectée au démarrage.
+# Exemple : public_ip = ["203.0.113.12", "2001:db8::12"]
+#public_ip = []
+# Adresse du réseau interne (de service). Au plus une par famille.
+# Elle doit être portée par une interface de la machine ; en IPv4, RFC 1918.
+#internal_ip = []
+# Adresse IPv4 publique vue de l'extérieur, quand public_ip porte l'adresse
+# locale d'un hôte derrière un NAT 1:1. "auto" la découvre par STUN.
+#nat = ""
+# Serveur STUN interrogé par nat = "auto", hôte[:port].
+#stun_server = "stun.l.google.com:19302"
+# Profil d'un appel qui n'en demande aucun :
+# publicv4, publicv6, internalv4 ou internalv6.
+#default_profile = "publicv4"
+
+[media]
+# Période de changement d'orateur des mosaïques, en millisecondes.
+#vad_period_ms = 5000
+# Accélération matérielle VAAPI : décodage, encodage et composition des
+# mosaïques sur le GPU, avec repli sur le CPU au cas par cas.
+# false : le GPU n'est même pas ouvert. C'est le recours quand le pilote
+# VAAPI est défaillant. /status/general dit ce qui tourne vraiment sur le GPU.
+#hwaccel = true
+# Délai, en secondes, accordé à la sonde du GPU au démarrage.
+#hwprobe_timeout_secs = 10
+
+[events]
+# Délai, en secondes, avant qu'une file d'événements sans lecteur (long-poll)
+# soit détruite, avec les conférences et les sessions qui en dépendent.
+# 0 : jamais.
+#queue_expires_secs = 60
+
+[speech]
+# Le speech-server : reconnaissance et synthèse vocales, correction et
+# prédiction de texte. Voir docs/SPEECH-SERVER.md, « Relier le mediaserver ».
+# Les deux URL vont ensemble ; vides, la voix n'est pas disponible.
+# Port de contrôle, où se demandent les jetons. Exemple : "http://speech.example.net:9200"
+#url = ""
+# Port de streaming. Exemple : "wss://speech.example.net:9201"
+# wss:// fait confiance au magasin système et à [websocket.client] ca.
+#streaming_url = ""
+# Compte nommé dans les demandes de jeton : [A-Za-z0-9._-], 64 caractères au plus.
+# Il demande les deux URL.
+#account = ""
+
+# [moteli] — RabbitMQ. Seulement dans un mediaserver bâti avec MOTELI=yes :
+# ailleurs, cette section est une erreur.
+# Le fichier porte alors un mot de passe : le poser en mode 0640.
+#
+# [moteli]
+# queue = "mcu1"
+# host = "user:passwd@host:port/vhost"

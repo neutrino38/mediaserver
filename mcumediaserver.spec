@@ -18,7 +18,7 @@ BuildRequires: ffmpeg-devel
 BuildRequires: gcc-c++, bzip2-devel, ImageMagick-c++-devel >= 7
 BuildRequires: libsrtp-devel
 BuildRequires: openssl-devel >= 3.0, xmlrpc-c-devel, usrsctp-devel
-BuildRequires: libcurl-devel, json-devel
+BuildRequires: libcurl-devel, json-devel, tomlplusplus-devel
 BuildRequires: systemd-rpm-macros
 %{?systemd_requires}
 
@@ -62,7 +62,6 @@ cd ..
 echo "############################# Install"
 mkdir -p $RPM_BUILD_ROOT/opt/ives/bin/
 mkdir -p $RPM_BUILD_ROOT%{_unitdir}
-mkdir -p $RPM_BUILD_ROOT/etc/sysconfig
 mkdir -p $RPM_BUILD_ROOT/etc/mediaserver
 cd %_topdir
 cd ..
@@ -79,7 +78,7 @@ mkdir -p $RPM_BUILD_ROOT%{_defaultlicensedir}/mediaserver-speech-%{version}
 cp LICENSE.md $RPM_BUILD_ROOT%{_defaultlicensedir}/mediaserver-speech-%{version}/
 # Unite systemd (remplace l'ancien script SysV /etc/init.d/mediaserver).
 cp mediaserver.service $RPM_BUILD_ROOT%{_unitdir}/mediaserver.service
-cp mediaserver.sysconfig $RPM_BUILD_ROOT/etc/sysconfig/mediaserver
+cp mediaserver.toml $RPM_BUILD_ROOT/etc/mediaserver/mediaserver.toml
 cp mediaserver.logrotate $RPM_BUILD_ROOT/etc/logrotate.d/mediaserver
 cp type-asian.xml $RPM_BUILD_ROOT/etc/mediaserver
 cp certcommunication.sh $RPM_BUILD_ROOT/etc/mediaserver
@@ -95,7 +94,7 @@ cp LICENSE.md LICENSE.libfvad $RPM_BUILD_ROOT%{_defaultlicensedir}/%{name}-%{ver
 %dir /opt/ives/bin
 /opt/ives/bin/mediaserver
 %{_unitdir}/mediaserver.service
-%config(noreplace) /etc/sysconfig/mediaserver
+%config(noreplace) /etc/mediaserver/mediaserver.toml
 %config(noreplace) /etc/logrotate.d/mediaserver
 /etc/mediaserver/type-asian.xml
 %attr(0750,root,root) /etc/mediaserver/certcommunication.sh

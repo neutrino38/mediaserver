@@ -385,7 +385,7 @@ TEST(Status, SansSpeechUrlLeBlocSpeechDitNonConfigure)
 	EXPECT_FALSE(speech["configured"].get<bool>());
 	EXPECT_TRUE(speech["lastFailure"].is_null());
 	EXPECT_FALSE(speech["available"].get<bool>());
-	EXPECT_EQ("speech-server not configured (--speech-url)",speech["unavailableReason"]);
+	EXPECT_EQ("speech-server not configured ([speech] url)",speech["unavailableReason"]);
 	EXPECT_NE(std::string::npos,StatusHandler::RenderText(info).find("non configure"));
 }
 

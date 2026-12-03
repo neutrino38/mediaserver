@@ -338,7 +338,7 @@ void StatusHandler::Collect(Info& info,time_t now)
 	//Les flux ouverts sont comptes sur les flux eux-memes, par le service : pas
 	//de second compteur ici.
 	info.speech = Info::Speech();
-	info.speech.unavailableReason = "speech-server not configured (--speech-url)";
+	info.speech.unavailableReason = "speech-server not configured ([speech] url)";
 	if (speech && speech->IsConfigured())
 	{
 		const SpeechService::Counters counters = speech->GetCounters();
@@ -586,7 +586,7 @@ std::string StatusHandler::RenderText(const Info& info)
 	const Info::Speech& sp = info.speech;
 	out += "\nSpeech-server\n";
 	if (!sp.configured)
-		out += "  non configure  (--speech-url) : reconnaissance et synthese indisponibles\n";
+		out += "  non configure  ([speech] url) : reconnaissance et synthese indisponibles\n";
 	else
 	{
 		snprintf(buf,sizeof(buf),"  disponible     %s%s%s\n",sp.available ? "oui" : "non",

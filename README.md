@@ -95,7 +95,7 @@ make -C mcu speech-server
 ```
 
 Its tests belong to the mcu suite (`make -C mcu check`). The mediaserver
-itself is a client of speech-server (`--speech-url`, `--speech-streaming-url`):
+itself is a client of speech-server (`[speech]` in its configuration file):
 it links libcurl too, for its token requests. The correction
 prompt is also checked against the real Mistral, by hand, with a key:
 
@@ -151,9 +151,7 @@ objects — so the tree is left in a pristine state.
                                 #    and mediaserver-speech_<version>-<release>_<arch>.deb
 ```
 
-It installs the same files as the RPM, with two Debian conventions: the
-command-line options live in `/etc/default/mediaserver` (the systemd unit reads
-both that file and `/etc/sysconfig/mediaserver`, whichever exists) and the unit
+It installs the same files as the RPM, with one Debian convention: the unit
 goes to `/lib/systemd/system`. The `Depends:` field is **computed from the
 binary itself** (its `DT_NEEDED` entries mapped to packages), so it follows the
 ffmpeg version you built against instead of a hand-written list going stale.
@@ -209,72 +207,79 @@ kept, compressed, plus an early rotation past 500 MB (`copytruncate`,
 since systemd keeps the file open). It is a configuration file, kept on
 upgrade.
 
-### Command-line options / configuration
+### Configuration
 
-Command-line options are set through the `OPTIONS` variable in
-`/etc/sysconfig/mediaserver` (sourced by the unit) — e.g.:
+Every setting lives in one TOML file, `/etc/mediaserver/mediaserver.toml`.
+The command line carries no setting at all:
 
-```sh
-OPTIONS="--http-port 9090 --websocket-port 8100"
+```
+mediaserver [--config <file>] [--check] [--hwprobe] [-h|--help]
 ```
 
-> ⚠️ Do **not** put `-f` in `OPTIONS`: under systemd the process must stay in
-> the foreground. `--mcu-pid` is likewise useless (systemd tracks the PID).
+| Argument | Description |
+|---|---|
+| `--config file` | Configuration file. Default: `/etc/mediaserver/mediaserver.toml`. |
+| `--check` | Validates the file, then exits: `0` when it is valid. |
+| `--hwprobe` | Tests each GPU capability, prints one line per verdict, then exits. It does not read the file: the server runs itself this way at startup. |
+| `-h`, `--help` | Prints the version and the help, then exits. |
 
-> ⚠️ Behind a NAT, `--public-ip <ip>` is **mandatory** — without it the SDP
-> announces the private address and no media flows. See
+Any other argument stops the server with exit code `64`.
+
+The package ships the file with **every key**, commented, with its default
+value. To change a setting, uncomment the key and change its value. The rules:
+
+- a missing key takes its default, so an empty file is valid;
+- an unknown key or section is an error, like a wrong type or a value out of
+  bounds;
+- a missing, unreadable or invalid file stops the server with exit code `78`
+  (`EX_CONFIG`). The unit does not restart it (`RestartPreventExitStatus=78`).
+  The message names the file, the line and the column:
+
+  ```
+  -MCU cannot start: /etc/mediaserver/mediaserver.toml:14:1: unknown key 'websocket.porte'
+  ```
+
+Check the file, then restart the server: it never reloads its configuration.
+
+```sh
+/opt/ives/bin/mediaserver --config /etc/mediaserver/mediaserver.toml --check
+systemctl restart mediaserver
+```
+
+> ⚠️ Behind a NAT, `public_ip` in `[network]` is **mandatory** — without it the
+> SDP announces the private address and no media flows. See
 > [NETWORK-CONFIGURATION.md](docs/NETWORK-CONFIGURATION.md).
 
-After editing the unit or the sysconfig file, reload systemd:
+### General settings
 
-```sh
-systemctl daemon-reload && systemctl restart mediaserver
-```
-
-# Command line options
-
-```
-mcu [-h|--help] [-f] [-d]
-    [--mcu-log <log_file>] [--mcu-pid <pid_file>]
-    [--http-port <control_port>] [--rtmp-port <port>]
-    [--websocket-port <ws_port>] [--websocket-host host]
-    [--websocket-secure] [--websocket-cert <pem>] [--websocket-key <pem>]
-    [--websocket-client-insecure] [--websocket-client-ca <pem>]
-    [--min-rtp-port <min_port>] [--max-rtp-port port]
-    [--public-ip <ip>] [--nat <ip>|auto] [--stun-server <host[:port]>]
-    [--internal-ip <ip>] [--default-profile <profile>]
-    [--vad-period <m>]
-    [--event-queue-expires <s>]
-```
-
-### General options
-
-| Option | Default | Description |
+| Key | Default | Description |
 |---|---|---|
-| `-h`, `--help` | — | Prints the version and the help, then exits. |
-| `-f` | disabled | Runs the server as a "safe mode" daemon: double `fork()`, detach from the terminal (`setsid`), then a supervisor process restarts the server automatically if it dies on a signal (crash). Standard output is redirected to the log file and the PID is written to the PID file. **Do not use under systemd** (see *Running*): systemd manages the lifecycle and the restarts itself. |
-| `-d` | disabled | Enables debug logs (`Logger::EnableDebug`). |
-| `--mcu-log file` | `mcu.log` | Log file (used to redirect stdout/stderr in `-f` daemon mode only; no effect in the foreground / under systemd, where stdout/stderr go to `/var/log/mcu.log` and the journal). |
-| `--mcu-pid file` | `mcu.pid` | File where the PID of the server process is written (`-f` daemon mode only; useless under systemd). |
+| `[log] debug` | `false` | Enables debug logs. |
+| `[control] port` | `8080` | Port of the HTTP server carrying the XML-RPC control API, the HTTP event streams and `/status/general`. |
+| `[rtmp] port` | `1935` | Port of the RTMP server. |
+| `[tls] cert` | `/etc/mediaserver/mcu.crt` | PEM certificate of the server: DTLS, and `wss://` by default. |
+| `[tls] key` | `/etc/mediaserver/mcu.key` | Its private key. |
+| `[websocket] port` | `9090` | Port of the WebSocket server. |
+| `[websocket] host` | `""` | Host name announced in the WebSocket endpoint URLs. Empty: the announced address. |
+| `[websocket] secure` | `false` | `wss://` instead of `ws://`. It is the only key that turns `wss://` on. |
+| `[websocket] cert`, `key` | `[tls]` values | Certificate and key of `wss://`. |
+| `[websocket.client] verify` | `true` | Verify the certificate of a `wss://` server the mediaserver connects to (outgoing text legs). `false` for tests only. |
+| `[websocket.client] ca` | `""` | Extra certificate authority (PEM), on top of the system store. |
+| `[rtp] min_port` | `49152` | Lower bound of the RTP/RTCP port range. At least 1024. |
+| `[rtp] max_port` | `65535` | Upper bound. At least `min_port` + 50. |
 
-### Ports and network
+### Network
 
-| Option | Default | Description |
+| Key | Default | Description |
 |---|---|---|
-| `--http-port port` | `8080` | Listening port of the HTTP server carrying the XML-RPC control API (and the HTTP event streams). |
-| `--rtmp-port port` | `1935` | Listening port of the RTMP server. |
-| `--websocket-port port` | `9090` | Listening port of the WebSocket server. |
-| `--websocket-host host` | *(none)* | Host name/address announced in the WebSocket endpoint URLs (`WSEndpoint::SetLocalHost`). Not listed by `--help`. |
-| `--min-rtp-port port` | `49152` | Lower bound of the UDP port range allocated to RTP/RTCP sessions. |
-| `--max-rtp-port port` | `65535` | Upper bound of the RTP/RTCP port range. |
-| `--public-ip ip` | *(auto-detected)* | Address of the **outside**, announced in the SDP. IPv4 **or IPv6**, repeatable once per family. **Mandatory behind a NAT.** |
-| `--nat ip\|auto` | *(none)* | Public address seen from the outside, when `--public-ip` carries the **local** address of a NATed host (IPv4 only). `auto` discovers it through STUN. |
-| `--stun-server host[:port]` | `stun.l.google.com:19302` | Server queried by `--nat auto`. |
-| `--internal-ip ip` | *(none)* | Address of the **inside** (service network, SBC mode). **Restricts the control API to this address.** |
-| `--default-profile name` | `publicv4` | Profile used by a call that requests none: `publicv4`, `publicv6`, `internalv4`, `internalv6`. |
+| `public_ip` | `[]` (auto-detected) | Address of the **outside**, announced in the SDP. IPv4 **or IPv6**, at most one per family. **Mandatory behind a NAT.** |
+| `nat` | `""` | Public address seen from the outside, when `public_ip` carries the **local** address of a NATed host (IPv4 only). `"auto"` discovers it through STUN. |
+| `stun_server` | `"stun.l.google.com:19302"` | Server queried by `nat = "auto"`. |
+| `internal_ip` | `[]` | Address of the **inside** (service network, SBC mode), at most one per family. **Restricts the control API to this address.** |
+| `default_profile` | `"publicv4"` | Profile used by a call that requests none: `publicv4`, `publicv6`, `internalv4`, `internalv6`. |
 
-> 📖 **These five options are configured together, and the details are in a
-> dedicated document: [NETWORK-CONFIGURATION.md](docs/NETWORK-CONFIGURATION.md).**
+> 📖 **These five keys of `[network]` are configured together, and the details
+> are in a dedicated document: [NETWORK-CONFIGURATION.md](docs/NETWORK-CONFIGURATION.md).**
 > It goes by use case — public address carried by the host, public address
 > behind a 1:1 NAT, two addresses (public + internal) — and gives the ports to
 > open, the check at startup and the diagnosis of media failures.
@@ -312,15 +317,18 @@ internalv6 : indisponible
 
 ### Media
 
-| Option | Default | Description |
+| Key | Default | Description |
 |---|---|---|
-| `--vad-period ms` | `5000` | Period (in milliseconds) of the mosaic changes driven by voice activity detection (VAD). |
+| `[media] vad_period_ms` | `5000` | Period (in milliseconds) of the mosaic changes driven by voice activity detection (VAD). |
+| `[media] hwaccel` | `true` | VAAPI acceleration: video decoding, encoding and mosaic composition on the GPU, with a per-case fallback to the CPU. `false`: the device is not even opened; use it when the VAAPI driver misbehaves. |
+| `[media] hwprobe_timeout_secs` | `10` | Seconds granted at startup to the GPU probe. |
+| `[speech] url`, `streaming_url`, `account` | `""` | The speech-server client: see `docs/SPEECH-SERVER.md`. |
 
 ### Event queues — expiry of abandoned sessions and conferences
 
-| Option | Default | Description |
+| Key | Default | Description |
 |---|---|---|
-| `--event-queue-expires s` | `60` | Grace period, in seconds, without any long-poll client on an event queue, before the queue **and the objects that depend on it** are destroyed. `0` disables the cleanup (historical behaviour). Applies to **both control APIs**: the `MediaSession`s of `/jsr309` and the **conferences** of `/mcu`, each bound to a queue by its `queueId`. |
+| `[events] queue_expires_secs` | `60` | Grace period, in seconds, without any long-poll client on an event queue, before the queue **and the objects that depend on it** are destroyed. `0` disables the cleanup (historical behaviour). Applies to **both control APIs**: the `MediaSession`s of `/jsr309` and the **conferences** of `/mcu`, each bound to a queue by its `queueId`. |
 
 The controller's long-poll on `/events/jsr309/<queueId>` (or
 `/events/mcu/<queueId>`) acts as a **proof of life**: it is re-established in
@@ -343,22 +351,16 @@ Two signals, a single delay:
 The WebSocket transport (used in particular for real-time text and the
 signalling channel of Web endpoints) can be served over TLS (`wss://`).
 
-| Option | Default | Description |
-|---|---|---|
-| `--websocket-secure` | disabled | Enables the secure WebSocket (`wss://`). Implied as soon as `--websocket-cert` or `--websocket-key` is given. |
-| `--websocket-cert file` | *(DTLS certificate)* | PEM certificate presented for `wss://`. Implies `--websocket-secure`. By default, reuses the DTLS certificate (`/etc/mediaserver/mcu.crt`). |
-| `--websocket-key file` | *(DTLS key)* | PEM private key for `wss://`. Implies `--websocket-secure`. By default, reuses the DTLS key (`/etc/mediaserver/mcu.key`). |
-| `--websocket-host host` | *(none)* | Host name/address announced in the WebSocket endpoint URLs (`WSEndpoint::SetLocalHost`). Useful behind a proxy / with `wss://`. |
-| `--websocket-client-ca file` | *(system store)* | Additional PEM certificate authority, accepted for the `wss://` servers the mediaserver **calls**. Added to the system store. |
-| `--websocket-client-insecure` | disabled | Do **not** verify the certificate of the `wss://` servers called. For debugging only: the leg becomes open to interception. |
+Its keys are in `[websocket]` and `[websocket.client]` (see *General
+settings*). `secure = true` alone turns `wss://` on: giving a certificate does
+not. Certificate and key default to those of `[tls]`.
 
 
 ### WebRTC — DTLS-SRTP certificate
 
 WebRTC media (audio/video/text) is encrypted by **DTLS-SRTP**. The certificate
-and the key used for the DTLS handshake are **not** configurable on the command
-line: the paths are hard-coded to `/etc/mediaserver/mcu.crt` and
-`/etc/mediaserver/mcu.key`.
+and the key used for the DTLS handshake are `cert` and `key` in `[tls]`,
+`/etc/mediaserver/mcu.crt` and `/etc/mediaserver/mcu.key` by default.
 
 This certificate is also the default for the secure WebSocket (see above). The
 RPM generates it automatically if it is missing, through the `%post` script

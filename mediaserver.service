@@ -6,14 +6,8 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-# Options passees au binaire (port XML-RPC, WebSocket, etc.).
-# Surchargeables dans /etc/sysconfig/mediaserver (RPM) ou /etc/default/mediaserver
-# (paquet Debian) ; NE PAS y remettre "-f" : sous systemd le mediaserver doit
-# rester en avant-plan (pas de fork). Les deux lignes sont prefixees de "-" :
-# chaque distribution n'installe que le sien, l'autre est absent sans erreur.
-EnvironmentFile=-/etc/sysconfig/mediaserver
-EnvironmentFile=-/etc/default/mediaserver
-ExecStart=/opt/ives/bin/mediaserver $OPTIONS
+# Tous les reglages sont dans ce fichier : la ligne de commande n'en porte aucun.
+ExecStart=/opt/ives/bin/mediaserver --config /etc/mediaserver/mediaserver.toml
 
 # L'ancien init faisait "cd /var/log" avant de lancer le binaire.
 WorkingDirectory=/var/log
@@ -26,6 +20,9 @@ TimeoutStopSec=30
 # Redemarrage automatique en cas de crash.
 Restart=on-failure
 RestartSec=2
+# 78 (EX_CONFIG) : fichier de configuration absent ou invalide. Relancer ne le
+# corrige pas.
+RestartPreventExitStatus=78
 
 # main.cpp fait un setrlimit(RLIMIT_CORE, RLIM_INFINITY) pour produire un
 # core dump sur fault : autoriser des core dumps de taille illimitee.
