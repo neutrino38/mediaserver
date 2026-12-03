@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """Depouillement des traces BWE du mediaserver (lot 3 du chantier de controle de debit).
 
-Lit un /var/log/mcu.log produit avec les traces de debug actives (option -d),
+Lit un /var/log/mcu.log produit avec les traces de debug actives ([log] debug = true),
 en extrait les series du controle de debit, les recoupe avec le journal de
 marqueurs ecrit par netem_scenario.sh, et rend :
 
@@ -894,7 +894,7 @@ def print_markdown(legs, verdicts_par_patte, markers, t0):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
-    parser.add_argument('log', help='journal du mediaserver (mcu.log), traces -d actives')
+    parser.add_argument('log', help='journal du mediaserver (mcu.log), traces de debug actives')
     parser.add_argument('--markers', help='journal de marqueurs ecrit par netem_scenario.sh')
     parser.add_argument('--out', default='.', help='repertoire de sortie (defaut : .)')
     parser.add_argument('--stream', help='ne garder que les pattes dont le nom contient cette chaine')
@@ -912,7 +912,7 @@ def main(argv=None):
     markers = parse_markers(args.markers)
     if not legs:
         print('Aucune trace BWE trouvee dans %s.' % args.log, file=sys.stderr)
-        print('Le mediaserver tourne-t-il avec -d (OPTIONS de /etc/sysconfig/mediaserver) ?', file=sys.stderr)
+        print('Le mediaserver tourne-t-il avec [log] debug = true (/etc/mediaserver/mediaserver.toml) ?', file=sys.stderr)
         return 2
 
     tous = [s['t'] for leg in legs for s in leg.estim] + [e['t'] for leg in legs for e in leg.events]

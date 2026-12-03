@@ -82,7 +82,7 @@ Le paquet installe :
 | Élément | Rôle |
 |---|---|
 | `/opt/ives/bin/speech-server` | le binaire |
-| `/etc/mediaserver/speech-config.json` | la configuration, conservée lors des mises à jour |
+| `/etc/mediaserver/speech-server.toml` | la configuration, en mode `0640` (root, groupe `speech`), conservée lors des mises à jour |
 | unité `speech-server.service` | le service systemd |
 | compte système `speech` | le compte sous lequel le service tourne |
 | `/var/log/speech-server.log` | le journal (créé au premier démarrage) |
@@ -189,45 +189,65 @@ systemctl daemon-reload
 
 ### 4.1 Le fichier
 
-La configuration est le fichier JSON `/etc/mediaserver/speech-config.json`.
-Une clé absente prend sa valeur par défaut. Une clé **inconnue est une
-erreur** : une faute de frappe empêche le démarrage au lieu de passer en
-silence.
+La configuration est le fichier TOML `/etc/mediaserver/speech-server.toml`.
+Les noms de clés sont en minuscules, avec des mots séparés par `_`
+(`idle_secs`). Une clé absente prend sa valeur par défaut. Une clé
+**inconnue est une erreur** : une faute de frappe empêche le démarrage au
+lieu de passer en silence. Un type faux ou une valeur hors bornes est aussi
+une erreur.
 
-Le fichier livré :
+Le message d'erreur donne le fichier, la ligne et la colonne. Exemple :
 
-```json
-{
-  "control": {
-    "listen": "0.0.0.0",
-    "port": 9200,
-    "allow": ["127.0.0.1"]
-  },
-  "streaming": {
-    "listen": "::",
-    "port": 9201,
-    "secure": false,
-    "cert": "/etc/mediaserver/mcu.crt",
-    "key": "/etc/mediaserver/mcu.key"
-  },
-  "mistral": {
-    "url": "https://api.mistral.ai",
-    "workers": 10,
-    "probeSecs": 30
-  },
-  "limits": {
-    "maxSessions": { "asr": 20, "tts": 20, "comp": 20, "pred": 0 },
-    "idleSecs": 60,
-    "maxSessionSecs": 3600
-  },
-  "voices": [
-    { "alias": "fr-homme", "lang": "fr", "voiceId": "en_paul_neutral" }
-  ],
-  "tts":  { "model": "voxtral-mini-tts-3-0", "phraseSilenceMs": 1500 },
-  "asr":  { "model": "voxtral-mini-transcribe-realtime-3-0", "vad": false, "silenceMs": 1500, "pauseCloseSecs": 30 },
-  "comp": { "model": "mistral-small-latest" },
-  "pred": { "model": "mistral-small-latest" }
-}
+```
+-speech-server: /etc/mediaserver/speech-server.toml:9:1: unknown key 'mistral.typo'
+```
+
+Le fichier livré, sans ses commentaires :
+
+```toml
+[control]
+listen = "0.0.0.0"
+port = 9200
+allow = ["127.0.0.1"]
+
+[streaming]
+listen = "::"
+port = 9201
+secure = false
+cert = "/etc/mediaserver/mcu.crt"
+key = "/etc/mediaserver/mcu.key"
+
+[mistral]
+url = "https://api.mistral.ai"
+workers = 10
+#probe_secs = 30
+#key_file = "/run/speech-server/api.key"
+
+[limits]
+max_sessions = { asr = 20, tts = 20, comp = 20, pred = 0 }
+idle_secs = 60
+max_session_secs = 3600
+
+[[voices]]
+alias = "fr-homme"
+lang = "fr"
+voice_id = "en_paul_neutral"
+
+[tts]
+model = "voxtral-mini-tts-3-0"
+phrase_silence_ms = 1500
+
+[asr]
+model = "voxtral-mini-transcribe-realtime-3-0"
+vad = false
+silence_ms = 1500
+pause_close_secs = 30
+
+[comp]
+model = "mistral-small-latest"
+
+[pred]
+model = "mistral-small-latest"
 ```
 
 ### 4.2 Référence des clés
@@ -257,26 +277,27 @@ mediaserver.
 | Clé | Défaut | Valeurs | Rôle |
 |---|---|---|---|
 | `mistral.url` | `https://api.mistral.ai` | URL `https://` ou `http://` | base des appels ; à changer seulement pour passer par un relais |
-| `mistral.probeSecs` | `30` | 0 à 3600 | période de la sonde de Mistral, en secondes : un `GET /v1/models` avec la clé. `0` coupe la sonde, et `backend.mistral.state` reste `unknown`. Voir [§9.2](#92-statusgeneral) |
+| `mistral.probe_secs` | `30` | 0 à 3600 | période de la sonde de Mistral, en secondes : un `GET /v1/models` avec la clé. `0` coupe la sonde, et `backend.mistral.state` reste `unknown`. Voir [§9.2](#92-statusgeneral) |
 | `mistral.workers` | `10` | 1 à 64 | nombre d'appels Mistral simultanés (ouvertures `asr`, phrases `tts`, demandes `comp` et `pred`). Au-delà, les demandes attendent leur tour : augmenter si plus de `workers` flux `tts` parlent en même temps |
+| `mistral.key_file` | `/run/speech-server/api.key` | chemin | le fichier de la clé Mistral, lu quand systemd ne fournit pas de credential. Le défaut est la copie que l'unité pose avant chaque démarrage. Voir [§4.4](#44-ligne-de-commande) |
 
 **`limits`** — les bornes, qui bornent aussi la dépense.
 
 | Clé | Défaut | Valeurs | Rôle |
 |---|---|---|---|
-| `limits.maxSessions.asr` / `.tts` / `.comp` | `20` | 0 à 100000 | flux ouverts au plus, par fonction ; au-delà, l'ouverture reçoit 429. `0` désactive la fonction |
-| `limits.maxSessions.pred` | `0` | 0 à 100000 | même rôle pour `pred`. Le défaut `0` laisse la fonction coupée : pour l'activer, donner une borne. Lire d'abord [§8.6](#86-pred--proposer-la-suite-du-texte) : chaque texte en cours de frappe part chez Mistral |
-| `limits.idleSecs` | `60` | 1 à 86400 | un flux sans message du client pendant ce délai est fermé |
-| `limits.maxSessionSecs` | `3600` | 1 à 86400 | durée maximale d'un flux |
+| `limits.max_sessions.asr` / `.tts` / `.comp` | `20` | 0 à 100000 | flux ouverts au plus, par fonction ; au-delà, l'ouverture reçoit 429. `0` désactive la fonction |
+| `limits.max_sessions.pred` | `0` | 0 à 100000 | même rôle pour `pred`. Le défaut `0` laisse la fonction coupée : pour l'activer, donner une borne. Lire d'abord [§8.6](#86-pred--proposer-la-suite-du-texte) : chaque texte en cours de frappe part chez Mistral |
+| `limits.idle_secs` | `60` | 1 à 86400 | un flux sans message du client pendant ce délai est fermé |
+| `limits.max_session_secs` | `3600` | 1 à 86400 | durée maximale d'un flux |
 
-**`voices`** — les voix de synthèse proposées aux clients `tts`. Liste
-d'objets :
+**`voices`** — les voix de synthèse proposées aux clients `tts`. Un bloc
+`[[voices]]` par voix, avec ces champs :
 
 | Champ | Valeurs | Rôle |
 |---|---|---|
 | `alias` | `[A-Za-z0-9._-]`, unique | le nom que le client demande (`voice=`) |
 | `lang` | code de langue court (`fr`, `en`) | la langue de la voix ; la première voix d'une langue est celle par défaut |
-| `voiceId` | identifiant Mistral | la voix chez Mistral. N'est jamais demandé par un client |
+| `voice_id` | identifiant Mistral | la voix chez Mistral. N'est jamais demandé par un client |
 
 Sans aucune voix, les flux `tts` reçoivent 503. L'exemple livré utilise
 `en_paul_neutral`, une voix anglaise de Mistral qui prononce le français, en
@@ -287,25 +308,24 @@ attendant la voix française d'IVèS.
 | Clé | Défaut | Valeurs | Rôle |
 |---|---|---|---|
 | `tts.model` | `voxtral-mini-tts-3-0` | modèle Mistral | modèle de synthèse |
-| `tts.phraseSilenceMs` | `1500` | 0 à 60000 | silence de frappe après lequel le texte accumulé part en synthèse |
+| `tts.phrase_silence_ms` | `1500` | 0 à 60000 | silence de frappe après lequel le texte accumulé part en synthèse |
 | `asr.model` | `voxtral-mini-transcribe-realtime-3-0` | modèle Mistral | modèle de reconnaissance temps réel |
-| `asr.pauseCloseSecs` | `30` | 1 à 55 | durée de pause après laquelle la session Mistral est fermée, puis rouverte à la reprise |
-| `asr.vad`, `asr.silenceMs` | `false`, `1500` | — | réservés : acceptés, sans effet dans cette version |
+| `asr.pause_close_secs` | `30` | 1 à 55 | durée de pause après laquelle la session Mistral est fermée, puis rouverte à la reprise |
+| `asr.vad`, `asr.silence_ms` | `false`, `1500` | — | réservés : acceptés, sans effet dans cette version |
 | `comp.model` | `mistral-small-latest` | modèle Mistral | modèle de correction |
 | `pred.model` | `mistral-small-latest` | modèle Mistral | modèle de prédiction |
 
 Un flux garde le modèle en vigueur à son ouverture.
 
 **Piège.** Le fichier refuse toute clé inconnue. Un fichier qui porte
-`pred` ou `limits.maxSessions.pred` empêche donc de démarrer un
+`[pred]` ou `limits.max_sessions.pred` empêche donc de démarrer un
 `speech-server` plus ancien, qui ne connaît pas cette fonction. À retirer
 avant de revenir à une version antérieure.
 
 ### 4.3 Vérifier la configuration
 
 ```sh
-/opt/ives/bin/speech-server --config /etc/mediaserver/speech-config.json \
-    --api-key-file /etc/mediaserver/speech-api.key --check
+/opt/ives/bin/speech-server --config /etc/mediaserver/speech-server.toml --check
 ```
 
 La commande lit le fichier et la clé, dit ce qui ne va pas, et sort sans
@@ -313,11 +333,25 @@ ouvrir de port. Elle lit la clé : la lancer en root.
 
 ### 4.4 Ligne de commande
 
+```
+speech-server [--config <chemin>] [--check] [-h|--help]
+```
+
 | Option | Défaut | Rôle |
 |---|---|---|
-| `--config <chemin>` | `/etc/mediaserver/speech-config.json` | le fichier de configuration |
-| `--api-key-file <chemin>` | `$CREDENTIALS_DIRECTORY/mistral-api-key`, sinon `/run/speech-server/api.key` | la clé Mistral |
+| `--config <chemin>` | `/etc/mediaserver/speech-server.toml` | le fichier de configuration |
 | `--check` | — | valide la configuration et la clé, puis sort |
+| `-h`, `--help` | — | affiche l'aide |
+
+La ligne de commande ne porte aucun réglage : tous les réglages sont dans
+le fichier. Tout autre argument est refusé, avec le code de sortie 2.
+
+Le service cherche la clé Mistral dans cet ordre :
+
+1. `$CREDENTIALS_DIRECTORY/mistral-api-key`, quand systemd fournit un
+   credential (variante chiffrée, [§3.2](#32-variante-chiffrée--la-clé-liée-à-la-machine)) ;
+2. sinon le fichier `mistral.key_file`, par défaut
+   `/run/speech-server/api.key`.
 
 ## 5. Démarrer, recharger, arrêter
 
@@ -329,8 +363,8 @@ systemctl stop speech-server             # arrêter
 ```
 
 **Au démarrage**, le service refuse de démarrer, avec la cause dans le
-journal, si : le fichier est absent ou n'est pas du JSON valide ; une clé
-est inconnue ou hors bornes ; `control.allow` est vide ou contient une
+journal, si : le fichier est absent ou n'est pas du TOML valide ; une clé
+est inconnue, du mauvais type ou hors bornes ; `control.allow` est vide ou contient une
 entrée IPv6 ; `control.listen` est une adresse IPv6 ; les deux ports sont
 égaux ; la clé Mistral est absente ou lisible par d'autres que son
 propriétaire. Il sort alors avec le code 78, et systemd **ne le relance
@@ -369,19 +403,27 @@ Les deux ports sont au-dessus de 1024 : le service n'a pas besoin de root.
 
 Le mediaserver est un client comme les autres : il demande un jeton sur le
 port de contrôle, puis ouvre ses flux sur le port de streaming. Trois
-options de sa ligne de commande (`/etc/sysconfig/mediaserver`) :
+clés de la section `[speech]` de son fichier
+`/etc/mediaserver/mediaserver.toml` :
 
-```sh
---speech-url http://speech.example.net:9200 \
---speech-streaming-url wss://speech.example.net:9201 \
---speech-account clinique-nord
+```toml
+[speech]
+url = "http://speech.example.net:9200"
+streaming_url = "wss://speech.example.net:9201"
+account = "clinique-nord"
 ```
 
 - son adresse doit figurer dans `control.allow` ;
-- `--speech-streaming-url` en `wss://` vérifie le certificat contre le
-  magasin du système, plus `--websocket-client-ca` si l'autorité est interne ;
-- `--speech-account` est facultatif : il ventile les compteurs `usage` par
-  compte.
+- `streaming_url` en `wss://` vérifie le certificat contre le magasin du
+  système, plus `[websocket.client] ca` si l'autorité est interne ;
+- `account` est facultatif : il ventile les compteurs `usage` par compte.
+
+Après la modification, vérifier le fichier, puis redémarrer le mediaserver :
+
+```sh
+/opt/ives/bin/mediaserver --config /etc/mediaserver/mediaserver.toml --check
+systemctl restart mediaserver
+```
 
 Le bloc `speech` de son `/status/general` dit si la parole est disponible
 (`docs/reference/status-http.md` §3.9). Le mediaserver interroge le
@@ -478,7 +520,7 @@ Réponse HTTP avant l'ouverture :
 | 400 | paramètre inconnu ou répété, langue ou voix non servie, langue de plus de deux lettres pour `asr`, `delay` hors bornes |
 | 403 | jeton inconnu, expiré, déjà consommé, ou d'une autre fonction |
 | 404 | chemin mal formé, ou fonction inconnue |
-| 429 | `limits.maxSessions` atteint pour cette fonction. Toujours le cas pour `pred` tant que sa borne vaut `0` |
+| 429 | `limits.max_sessions` atteint pour cette fonction. Toujours le cas pour `pred` tant que sa borne vaut `0` |
 | 503 | fonction non servie, ou `tts` sans voix configurée |
 | 500 | erreur interne |
 
@@ -500,8 +542,8 @@ reçoit un message `error` fatal suivi de la fermeture 1013.
   continue. Un message mal formé (« invalid JSON », « missing type »,
   « unexpected message », « unexpected binary frame ») donne une erreur non
   fatale.
-- **Durées** : un flux sans message du client pendant `limits.idleSecs` est
-  fermé ; un flux dure au plus `limits.maxSessionSecs`.
+- **Durées** : un flux sans message du client pendant `limits.idle_secs` est
+  fermé ; un flux dure au plus `limits.max_session_secs`.
 - **Codes de fermeture** :
 
 | Code | Sens | Que faire |
@@ -535,7 +577,7 @@ Message `ready` :
 
 Une phrase part en synthèse sur une ponctuation finale (`.`, `?`, `!`, `…`)
 **suivie d'un blanc**, une fin de ligne, `flush`, ou après
-`tts.phraseSilenceMs` sans frappe. « 3.5 » ou « ives.fr » ne coupent pas.
+`tts.phrase_silence_ms` sans frappe. « 3.5 » ou « ives.fr » ne coupent pas.
 Une phrase sans fin de plus de 1 500 octets est coupée au dernier blanc.
 
 Un effacement qui remonte dans du texte déjà parti en synthèse est ignoré :
@@ -578,7 +620,7 @@ réel, et ces messages :
 
 | Message | Effet |
 |---|---|
-| `{"type":"pause"}` | le serveur cesse de transcrire et jette l'audio reçu ; le texte en attente arrive tout de suite. Au-delà de `asr.pauseCloseSecs`, la session Mistral est fermée, et rouverte à la reprise |
+| `{"type":"pause"}` | le serveur cesse de transcrire et jette l'audio reçu ; le texte en attente arrive tout de suite. Au-delà de `asr.pause_close_secs`, la session Mistral est fermée, et rouverte à la reprise |
 | `{"type":"resume"}` | reprend la transcription |
 | `{"type":"done"}` | fin de parole : le serveur rend le texte restant, puis ferme avec 1000 (au plus tard 5 s après) |
 
@@ -657,7 +699,7 @@ proposer à l'utilisateur et n'envoyer qu'après sa validation.
 elle est sans état : chaque demande est indépendante.
 
 **Avant de l'activer.** `pred` est coupée à l'installation
-(`limits.maxSessions.pred` vaut `0`). Une fois activée, chaque demande
+(`limits.max_sessions.pred` vaut `0`). Une fois activée, chaque demande
 envoie chez Mistral AI le texte en cours de frappe et les dernières paroles
 de l'interlocuteur. Elle coûte environ 600 tokens, et un message tapé
 demande environ trois demandes. L'application doit en informer
@@ -796,7 +838,7 @@ périodiquement.
   une ligne `-BackendProbe:` à chaque changement d'état ;
 - `backend.<service>.lastFailure` plus récent que `lastSuccess` : Mistral
   est en échec pour ce service ;
-- `sessions.<fonction>.refused` qui augmente : `limits.maxSessions` est
+- `sessions.<fonction>.refused` qui augmente : `limits.max_sessions` est
   trop bas ;
 - `tokens.expiredUnused` qui augmente vite : l'application demande des
   jetons qu'elle n'utilise pas, ou avec un `ttl` trop court.
@@ -805,7 +847,7 @@ périodiquement.
 
 | Symptôme | Cause probable | Action |
 |---|---|---|
-| Le service ne démarre pas, « no Mistral key » | `/etc/mediaserver/speech-api.key` absente | §3.1, puis `systemctl start` |
+| Le service ne démarre pas, « cannot find the Mistral key » | `/etc/mediaserver/speech-api.key` absente | §3.1, puis `systemctl start` |
 | Le service ne démarre pas, `status=78`, pas de relance | erreur de configuration ou de clé : systemd ne relance pas | lire le journal, corriger, `systemctl start` |
 | `systemctl reload` échoue | fichier invalide : rien n'a été rechargé | lire la cause affichée, corriger, recommencer |
 | Le service ne démarre pas, « unknown key '…' » | faute de frappe dans le fichier | corriger ; `--check` (§4.3) |
@@ -814,12 +856,12 @@ périodiquement.
 | `reload` sans effet | clé à redémarrage (ports, TLS, `mistral.*`) | lire le journal ; `restart` |
 | 403 sur le port de contrôle | adresse hors `control.allow` (derrière un relais : l'adresse du relais) | ajouter l'adresse, puis `reload` |
 | 403 à l'ouverture d'un flux | jeton expiré, déjà utilisé, ou d'une autre fonction | un jeton par flux, de la bonne fonction |
-| 429 à l'ouverture d'un flux | `limits.maxSessions` atteint | augmenter la borne, puis `reload` |
-| 503 sur `tts` | aucune voix dans `voices` | déclarer une voix, puis `reload` |
+| 429 à l'ouverture d'un flux | `limits.max_sessions` atteint | augmenter la borne, puis `reload` |
+| 503 sur `tts` | aucun bloc `[[voices]]` | déclarer une voix, puis `reload` |
 | Le navigateur n'ouvre pas le WebSocket | page `https://` et `streaming.secure` à `false`, ou certificat non reconnu | `wss://` avec un certificat d'une autorité connue (§4.2) |
 | Flux fermés en 1013 | Mistral indisponible | `backend` dans `/status/general` ; état du service sur le site de Mistral |
 | La synthèse traîne quand beaucoup parlent | `mistral.workers` saturé | augmenter `mistral.workers`, puis `restart` |
-| Fermeture au bout d'une minute sans parler | `limits.idleSecs` | le client envoie de l'audio (même du silence) ou un message ; ou augmenter la borne |
+| Fermeture au bout d'une minute sans parler | `limits.idle_secs` | le client envoie de l'audio (même du silence) ou un message ; ou augmenter la borne |
 
 ## 11. Désinstaller
 

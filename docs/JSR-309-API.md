@@ -19,13 +19,13 @@ signalisation et le SDP en pilotant le média serveur par cette API.
 ## 1. Transport et points d'entrée HTTP
 
 Le serveur HTTP interne écoute par défaut sur le port **8080**
-(`--http-port`). Trois familles d'URL concernent JSR-309 :
+(`[control] port`). Trois familles d'URL concernent JSR-309 :
 
 | URL | Méthode | Rôle |
 |-----|---------|------|
 | `POST http://<host>:8080/jsr309` | XML-RPC | Appels de commande (cette API) |
 | `GET  http://<host>:8080/events/jsr309/<queueId>` | HTTP *chunked* | Flux d'événements asynchrones (voir §5) |
-| `ws://<host>:9090/jsr309/<sessionId>/<token>` | WebSocket | Transport média du texte sur WebSocket (`--websocket-port`, `wss://` avec `--websocket-secure`). Le `token` vient de `ConfigureMediaConnection` (§6.12) |
+| `ws://<host>:9090/jsr309/<sessionId>/<token>` | WebSocket | Transport média du texte sur WebSocket (`[websocket] port`, `wss://` avec `[websocket] secure = true`). Le `token` vient de `ConfigureMediaConnection` (§6.12) |
 
 Le texte sur WebSocket va aussi dans l'**autre sens** : avec
 `ConnectMediaConnection` (§6.12), c'est le mediaserver qui se connecte à l'URL
@@ -316,7 +316,7 @@ Chaque événement est un tuple dont le **premier entier est le type d'événeme
 
 ⚠️ **Contrat** : le serveur considère le long-poll comme le *heartbeat* du
 client. **Deux signaux** conduisent à la destruction des sessions, avec le même
-délai de grâce de **60 s** (défaut, cf. `--event-queue-expires`) :
+délai de grâce de **60 s** (défaut, cf. `[events] queue_expires_secs`) :
 
 1. **file toujours là, mais plus lue** pendant 60 s → le client est mort sans
    prévenir. Le serveur détruit **toutes les `MediaSession` créées avec ce
@@ -354,7 +354,7 @@ Conséquences pour le client :
   (`/var/log/mcu.log`, `file d'evenements <id> sans poller depuis…`,
   `armement du delai de grace`, `delai de grace ecoule`).
 
-Le mécanisme se désarme entièrement avec `--event-queue-expires 0`
+Le mécanisme se désarme entièrement avec `[events] queue_expires_secs = 0`
 (comportement historique : aucune session n'est jamais détruite d'office, et
 `EventQueueDelete` n'a aucun effet de bord).
 
@@ -880,8 +880,8 @@ dit laquelle employer, **appel par appel** :
 Chaque profil porte **deux adresses** : celle que le serveur **lie** (donc
 l'interface qu'il emprunte) et celle qu'il **annonce** — la ligne `c=` du SDP et
 les candidats rendus par `GetMediaCandidates`. Elles ne diffèrent que
-pour `publicv4` derrière NAT. **Configuration serveur** (`--public-ip`, `--nat`,
-`--internal-ip`, `--default-profile`, par cas d'usage) :
+pour `publicv4` derrière NAT. **Configuration serveur** (`[network] public_ip`, `nat`,
+`internal_ip`, `default_profile`, par cas d'usage) :
 `NETWORK-CONFIGURATION.md`.
 
 Règles du contrat, identiques à celles de l'API MCU (`MCU-API.md` §6.7 bis) :
@@ -889,7 +889,7 @@ Règles du contrat, identiques à celles de l'API MCU (`MCU-API.md` §6.7 bis) :
 - **paramètre facultatif, en fin de liste** : XML-RPC est positionnel, c'est la
   seule position qui ne casse aucun appelant. Un contrôleur qui l'ignore obtient
   exactement le comportement d'avant ;
-- **absent ou vide ⇒ profil par défaut** (`publicv4`, sauf `--default-profile`) ;
+- **absent ou vide ⇒ profil par défaut** (`publicv4`, sauf `[network] default_profile`) ;
 - **profil inconnu, indisponible, ou en désaccord avec celui déjà fixé sur cette
   jambe ⇒ échec** (`xmlerror`), jamais un repli silencieux : un repli enverrait
   le média par la mauvaise interface sans que rien ne le dise, et le contrôleur
@@ -905,8 +905,8 @@ Règles du contrat, identiques à celles de l'API MCU (`MCU-API.md` §6.7 bis) :
 Une règle propre à cette API : **un média sans session RTP accepte le profil et
 ne l'applique pas**. Le cas est celui du texte sur WebSocket
 (`ConfigureMediaConnection` avec `protocol = 2`). Ce port écoute sur le serveur
-WebSocket global, réglé au démarrage par `--websocket-host` et
-`--websocket-port`, et cette adresse prime sur celle du profil (§6.12). Il n'y a
+WebSocket global, réglé au démarrage par `[websocket] host` et
+`[websocket] port`, et cette adresse prime sur celle du profil (§6.12). Il n'y a
 donc rien à y appliquer. Le contrôleur pose le même profil sur toutes les pattes
 de la jambe, texte compris, sans avoir à traiter le texte à part.
 
@@ -915,7 +915,7 @@ l'adresse annoncée du profil, et un littéral IPv6 y est **encadré de crochets
 (RFC 3986 §3.2.2) — jamais dans un `c=` ni un `a=candidate:`, où les champs sont
 séparés par des espaces.
 
-> Un `internalv4` ne peut être demandé que si `--internal-ip` a été donné au
+> Un `internalv4` ne peut être demandé que si `[network] internal_ip` est renseigné au
 > démarrage : le serveur ne devine pas ses réseaux. Pour savoir ce qui est
 > disponible, **le demander au serveur** avec `GetNetworkProfiles` (§6.7 ter)
 > plutôt que de le déclarer côté contrôleur — une liste recopiée dérive.
@@ -1040,7 +1040,7 @@ sort tant que rien n'entre, et l'encodeur garde la cadence d'avant la pause.
   `token` non vide : c'est lui que le navigateur présentera dans l'URL.
 - **L'URL qu'ouvre le navigateur** (transport WS) est
   `ws://<host>:9090/jsr309/<sessionId>/<token>`, `wss://` si le serveur écoute
-  en TLS (`--websocket-secure`). `GetMediaCandidates` en rend l'**origine**
+  en TLS (`[websocket] secure = true`). `GetMediaCandidates` en rend l'**origine**
   (`<schéma>://<host>:<port>`, et il rend bien `wss` quand le serveur est en
   TLS) ; le chemin `/jsr309/<sessionId>/<token>` est au contrôleur. Session
   inconnue ou token inconnu : **404**. URL sans `sessionId` ni token : **400**.
@@ -1091,10 +1091,10 @@ n'ouvre jamais de connexion vers nous — une passerelle, un service tiers.
   cliente n'a pas d'écoute locale : publier celle du serveur serait publier une
   adresse où personne n'entrera.
 - **Prérequis serveur** : le serveur WebSocket doit tourner
-  (`--websocket-port`), même si aucune connexion entrante n'est attendue — c'est
+  (`[websocket] port`), même si aucune connexion entrante n'est attendue — c'est
   son réacteur qui pilote les jambes sortantes. En `wss://`, le certificat du
-  pair est vérifié contre le magasin du système ; `--websocket-client-ca` ajoute
-  une autorité, `--websocket-client-insecure` désactive la vérification
+  pair est vérifié contre le magasin du système ; `[websocket.client] ca` ajoute
+  une autorité, `[websocket.client] verify = false` désactive la vérification
   (`README.md`).
 
 ### 6.13 SpeechProcessor (voix et texte entre deux jambes)
@@ -1189,7 +1189,7 @@ jambe, sur le port 0). Conception : `docs/conception/SPEECH-PROCESSOR/SPEC.md`.
 - `SpeechProcessorStopSynthesis` ferme le flux : les `Say` en cours s'arrêtent
   sans événement 10.
 - La reconnaissance et la synthèse exigent que le serveur connaisse
-  speech-server (`--speech-url`, `--speech-streaming-url`). Le bloc `speech` de
+  speech-server (`[speech] url`, `streaming_url`). Le bloc `speech` de
   `/status/general` dit si c'est le cas.
 
 > **Ce qui se paie.** Mistral facture les secondes d'audio reçues. Le
@@ -1199,7 +1199,7 @@ jambe, sur le port 0). Conception : `docs/conception/SPEECH-PROCESSOR/SPEC.md`.
 > 250 ms de voix : un bruit bref n'est pas envoyé. Il ouvre une session `asr` par port
 > source. La synthèse est facturée au caractère : une session `tts` par port
 > destination, et une phrase dite deux fois (correction) est payée deux fois.
-> `--speech-account` nomme le compte qui reçoit les compteurs de
+> `[speech] account` nomme le compte qui reçoit les compteurs de
 > speech-server : un compte par client permet de ventiler le coût.
 
 Erreurs propres (`returnCode` 0, `errorMsg`) :
@@ -1214,7 +1214,7 @@ Erreurs propres (`returnCode` 0, `errorMsg`) :
 | `textSourcePort` hors de {-1, 0, 1} | `SpeechProcessor textSourcePort must be 0 (A), 1 (B) or -1 (controller only)` |
 | `Say` ou `StopSpeaking` sans synthèse active sur le port | `speech synthesis not active on this port` |
 | `Say` d'un texte vide ou blanc | `Nothing to say` |
-| serveur lancé sans `--speech-url` | `speech service not configured` |
+| serveur lancé sans `[speech] url` | `speech service not configured` |
 | endpoint sans le média demandé, `spId` ou `endpointId` inconnu | message générique de la méthode |
 
 ---
@@ -1257,7 +1257,7 @@ tuple a la forme (`(siiiiiiiiiii)`, réf. `xmlserialize()` dans
   (l'API ne nomme pas les paramètres, c'est du positionnel).
 - **Négatif = échec** : à la création, un id < 0 (ou `returnCode 0`) indique un
   échec — ne pas le stocker.
-- **Reconnaissance vocale** (§6.13) : sans `--speech-url`, seuls les relais
+- **Reconnaissance vocale** (§6.13) : sans `[speech] url`, seuls les relais
   d'un SpeechProcessor fonctionnent ; lire le bloc `speech` de
   `/status/general` avant d'en dépendre. Une panne de speech-server ne coupe
   jamais l'appel : elle arrive en `SpeechServiceEvent` (12), et le serveur
