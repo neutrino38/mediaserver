@@ -34,6 +34,11 @@ namespace {
 // Charge utile reconnaissable : distingue le média émis par SendPacket des
 // paquets d'amorçage NAT (en-tête nu, sans charge utile).
 const BYTE kMagic[] = { 0xC0, 0xFF, 0xEE, 0x42, 0x13, 0x37 };
+// Le témoin est le paquet vide de `SendEmptyPacket` : 8 octets, distincts de tout
+// le reste, et sans effet sur l'état d'émission. Il part sur le socket de la
+// session, dans l'appel, comme `SendPacket` : un paquet émis avant lui arrive
+// avant lui.
+const ssize_t kWitnessSize = 8;
 
 // La rtpMap de sortie ne porte QUE H.264. VP8 est le codec qu'un plan de contrôle
 // peut demander à tort — c'est exactement la situation d'une sélection cross-leg
@@ -82,6 +87,8 @@ public:
 
 			BYTE buffer[MTU];
 			const ssize_t size = recv(fd, buffer, sizeof(buffer), 0);
+			if (size == 12)
+				bare++;
 			if (size < (ssize_t)(12 + sizeof(kMagic)))
 				continue;	// en-tête nu : amorçage NAT, on l'ignore
 			if (memcmp(buffer + 12, kMagic, sizeof(kMagic)) != 0)
@@ -92,10 +99,10 @@ public:
 		return -1;
 	}
 
-	// Attend un datagramme RTP QUELCONQUE et rend la taille de sa charge utile
-	// (0 pour un en-tête nu), ou -1 si rien n'arrive. WaitForMagic ne convient pas
-	// ici : il écarte justement les paquets sans charge utile.
-	int WaitForAnyRtpPayloadSize(int timeoutMs)
+	// Ce qui arrive avant le témoin : un paquet porteur de média, ou un en-tête nu
+	// si `bareCounts`. Rend Witness quand rien de tel ne l'a précédé.
+	enum class Next { Observed, Witness, Nothing };
+	Next NextAfter(int timeoutMs, bool bareCounts = false)
 	{
 		pollfd pfd = { fd, POLLIN, 0 };
 		while (timeoutMs > 0)
@@ -108,35 +115,39 @@ public:
 
 			BYTE buffer[MTU];
 			const ssize_t size = recv(fd, buffer, sizeof(buffer), 0);
-			if (size < 12)
-				continue;
-			return (int)(size - 12);
+			if (size == kWitnessSize)
+				return Next::Witness;
+			if (size > 12 || (size == 12 && bareCounts))
+				return Next::Observed;
 		}
-		return -1;
+		return Next::Nothing;
 	}
 
-	// Vide la file sans rien attendre. Sert à évacuer la rafale d'amorçage NAT
-	// (3 paquets à 20 ms, cf. NAT_PRIMING_BURST) : ce sont des en-têtes nus, donc
-	// indistinguables d'un paquet sans média par la seule taille.
-	void Drain(int ms)
+	// SetRemotePort émet une rafale d'amorçage NAT de NAT_PRIMING_BURST (3)
+	// en-têtes nus. Une fois reçue, plus aucun en-tête nu n'est attendu.
+	bool WaitForPriming(int timeoutMs)
 	{
 		pollfd pfd = { fd, POLLIN, 0 };
-		while (ms > 0)
+		while (bare < 3 && timeoutMs > 0)
 		{
-			const int slice = ms < 25 ? ms : 25;
-			ms -= slice;
-			if (poll(&pfd, 1, slice) > 0)
-			{
-				BYTE buffer[MTU];
-				recv(fd, buffer, sizeof(buffer), 0);
-			}
+			const int slice = timeoutMs < 50 ? timeoutMs : 50;
+			const int ret = poll(&pfd, 1, slice);
+			timeoutMs -= slice;
+			if (ret <= 0)
+				continue;
+
+			BYTE buffer[MTU];
+			if (recv(fd, buffer, sizeof(buffer), 0) == 12)
+				bare++;
 		}
+		return bare >= 3;
 	}
 
 	int Port() const { return ntohs(bound.sin_port); }
 
 private:
 	int         fd = -1;
+	int         bare = 0;
 	sockaddr_in bound {};
 };
 
@@ -181,6 +192,8 @@ public:
 		endpoint.onRTPPacket(packet);
 	}
 
+	void SendWitness() { endpoint.SendEmptyPacket(); }
+
 	// Une sonde de débit WebRTC après retrait du bourrage : plus un octet de média.
 	void PublishPaddingOnly(DWORD codec, WORD seq, DWORD ts)
 	{
@@ -197,7 +210,6 @@ public:
 };
 
 const int kExpectTimeoutMs = 1500;
-const int kDenyTimeoutMs   = 400;
 
 #define REQUIRE_LOOPBACK(probe, ep)                                            \
 	do {                                                                   \
@@ -242,8 +254,9 @@ TEST(RTPEndpointCodec, UnCodecHorsDeLaCarteNEstPasEmis)
 	ASSERT_EQ(probe.WaitForMagic(kExpectTimeoutMs), (int)kPayloadTypeH264);
 
 	ep.Publish(kCodecVP8, 2, 93000);
+	ep.SendWitness();
 
-	EXPECT_EQ(probe.WaitForMagic(kDenyTimeoutMs), -1)
+	EXPECT_EQ(ProbeSocket::Next::Witness, probe.NextAfter(kExpectTimeoutMs))
 		<< "un paquet hors carte doit etre jete, pas emis sous l'etiquette du precedent";
 }
 
@@ -264,8 +277,9 @@ TEST(RTPEndpointCodec, UnCodecHorsDeLaCarteEstRejeteAChaquePaquet)
 
 	for (int i = 0; i < 20; i++)
 		ep.Publish(kCodecVP8, (WORD)(2 + i), 93000 + i * 3000);
+	ep.SendWitness();
 
-	EXPECT_EQ(probe.WaitForMagic(kDenyTimeoutMs), -1)
+	EXPECT_EQ(ProbeSocket::Next::Witness, probe.NextAfter(kExpectTimeoutMs))
 		<< "le refus doit valoir pour la rafale entiere, pas seulement le 1er paquet";
 }
 
@@ -282,7 +296,8 @@ TEST(RTPEndpointCodec, UneRenegociationQuiAjouteLeTypeDebloqueLEmission)
 		GTEST_SKIP() << "impossible de binder une paire de ports RTP";
 
 	ep.Publish(kCodecVP8, 1, 90000);
-	ASSERT_EQ(probe.WaitForMagic(kDenyTimeoutMs), -1) << "VP8 n'est pas dans la carte";
+	ep.SendWitness();
+	ASSERT_EQ(ProbeSocket::Next::Witness, probe.NextAfter(kExpectTimeoutMs)) << "VP8 n'est pas dans la carte";
 
 	// Renégociation : le pair a accepté VP8 sur le type 107.
 	const BYTE kPayloadTypeVP8 = 107;
@@ -328,12 +343,13 @@ TEST(RTPEndpointCodec, UneSondeDeDebitSansMediaNEstPasEmise)
 	ep.Publish(kCodecH264, 1, 90000);
 	ASSERT_EQ(probe.WaitForMagic(kExpectTimeoutMs), (int)kPayloadTypeH264);
 
-	// La rafale d'amorçage NAT est encore en vol et porte le même en-tête nu que
-	// ce qu'on s'apprête à interdire : on l'évacue avant de mesurer.
-	probe.Drain(200);
+	// La rafale d'amorçage NAT porte le même en-tête nu que ce qu'on s'apprête à
+	// interdire : elle doit être arrivée avant de mesurer.
+	ASSERT_TRUE(probe.WaitForPriming(kExpectTimeoutMs));
 
 	ep.PublishPaddingOnly(kCodecH264, 2, 90000);
+	ep.SendWitness();
 
-	EXPECT_EQ(probe.WaitForAnyRtpPayloadSize(kDenyTimeoutMs), -1)
+	EXPECT_EQ(ProbeSocket::Next::Witness, probe.NextAfter(kExpectTimeoutMs, true))
 		<< "un paquet sans media ne doit pas partir : il invaliderait l'image chez le pair";
 }

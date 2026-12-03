@@ -32,6 +32,9 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
+#include <mutex>
+#include <set>
+
 #include "log.h"
 #include "medkit/codecs.h"
 #include "rtp.h"
@@ -49,6 +52,13 @@ const BYTE kNewType = 107;
 const DWORD kPrimingSsrc = 0x11111111;
 const DWORD kProbeSsrc   = 0x22222222;
 const DWORD kProbe2Ssrc  = 0x33333333;
+// Témoin : un paquet accepté envoyé APRÈS celui qu'on observe. La session lit un
+// socket, sur un thread, dans l'ordre d'arrivée : quand le témoin est annoncé, le
+// paquet précédent a été traité.
+const DWORD kWitnessSsrc = 0x44444444;
+const DWORD kWitness2Ssrc = 0x55555555;
+
+const int kExpectTimeoutMs = 2000;
 
 // Listener minimal. `onNewStream` N'APPELLE PAS l'implémentation de base : celle-ci
 // ré-aiguille le flux par défaut, un effet de bord dont le test n'a que faire.
@@ -58,13 +68,34 @@ public:
 	void onFPURequested(RTPSession*) override {}
 	void onReceiverEstimatedMaxBitrate(RTPSession*, DWORD) override {}
 	void onTempMaxMediaStreamBitrateRequest(RTPSession*, DWORD, DWORD) override {}
-	void onNewStream(RTPSession*, DWORD, bool receiving) override
+	void onNewStream(RTPSession*, DWORD ssrc, bool receiving) override
 	{
-		if (receiving)
-			newStreams++;
+		if (!receiving)
+			return;
+		std::lock_guard<std::mutex> lock(mutex);
+		seen.insert(ssrc);
 	}
 
-	int newStreams = 0;
+	bool Seen(DWORD ssrc)
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		return seen.count(ssrc) > 0;
+	}
+
+	bool WaitFor(DWORD ssrc)
+	{
+		for (int waited = 0; waited < kExpectTimeoutMs; waited += 5)
+		{
+			if (Seen(ssrc))
+				return true;
+			usleep(5 * 1000);
+		}
+		return Seen(ssrc);
+	}
+
+private:
+	std::mutex mutex;
+	std::set<DWORD> seen;
 };
 
 // Socket UDP en loopback jouant le pair qui émet vers la session.
@@ -146,19 +177,29 @@ public:
 
 	int Port() { return session.GetLocalPort(); }
 
-	// Émet `payloadType`/`ssrc` et laisse le thread de réception le traiter. Rend
-	// le nombre de nouveaux flux annoncés depuis l'appel — 1 = paquet accepté,
-	// 0 = paquet jeté. La boucle est une attente, pas une cadence : elle sort dès
-	// que le compte bouge.
-	int SendAndCount(Peer& peer, BYTE payloadType, DWORD ssrc, WORD seq)
+	// L'amorce devient le flux par défaut sans passer par le listener : un témoin
+	// accepté derrière elle prouve qu'elle est traitée.
+	void Prime(Peer& peer)
 	{
-		const int before = listener.newStreams;
+		EXPECT_TRUE(peer.Send(Port(), kOldType, kPrimingSsrc, 1));
+		EXPECT_TRUE(peer.Send(Port(), kOldType, kWitnessSsrc, 2));
+		ASSERT_TRUE(listener.WaitFor(kWitnessSsrc)) << "l'amorce n'a pas été traitée";
+	}
+
+	bool Accepted(Peer& peer, BYTE payloadType, DWORD ssrc, WORD seq)
+	{
 		EXPECT_TRUE(peer.Send(Port(), payloadType, ssrc, seq));
+		return listener.WaitFor(ssrc);
+	}
 
-		for (int waited = 0; waited < 500 && listener.newStreams == before; waited += 10)
-			usleep(10 * 1000);
-
-		return listener.newStreams - before;
+	// Le paquet observé, puis un témoin accepté : une fois le témoin annoncé, le
+	// paquet observé ne le sera plus.
+	bool Dropped(Peer& peer, BYTE payloadType, DWORD ssrc, WORD seq, BYTE witnessType, DWORD witnessSsrc)
+	{
+		EXPECT_TRUE(peer.Send(Port(), payloadType, ssrc, seq));
+		EXPECT_TRUE(peer.Send(Port(), witnessType, witnessSsrc, (WORD)(seq + 1)));
+		EXPECT_TRUE(listener.WaitFor(witnessSsrc)) << "le témoin doit passer";
+		return !listener.Seen(ssrc);
 	}
 
 	bool ok = false;
@@ -175,19 +216,19 @@ TEST(RtpRenegotiation, SalvagesAPacketStillSentWithThePreviousPayloadType)
 	ASSERT_TRUE(s.ok);
 
 	// Le pair émet, tout va bien : ce premier SSRC devient le flux par défaut.
-	s.SendAndCount(peer, kOldType, kPrimingSsrc, 1);
+	s.Prime(peer);
 
 	// Renégociation : MÊME codec, NOUVEAU numéro. Le pair n'a pas encore vu la
 	// réponse et continue sur l'ancien.
 	s.Renegotiate(kNewType, VideoCodec::VP8);
 
-	EXPECT_EQ(1, s.SendAndCount(peer, kOldType, kProbeSsrc, 2))
+	EXPECT_TRUE(s.Accepted(peer, kOldType, kProbeSsrc, 3))
 		<< "un paquet portant l'ancien numéro d'un codec toujours négocié doit "
 		   "être rattrapé, pas jeté : c'est la vidéo de la seconde qui suit le "
 		   "re-INVITE";
 
 	// …et la nouvelle numérotation marche évidemment aussi.
-	EXPECT_EQ(1, s.SendAndCount(peer, kNewType, kProbe2Ssrc, 3));
+	EXPECT_TRUE(s.Accepted(peer, kNewType, kProbe2Ssrc, 4));
 }
 
 TEST(RtpRenegotiation, DropsAPayloadTypeWhoseCodecTheRenegotiationRemoved)
@@ -198,18 +239,16 @@ TEST(RtpRenegotiation, DropsAPayloadTypeWhoseCodecTheRenegotiationRemoved)
 	VideoSession s;
 	ASSERT_TRUE(s.ok);
 
-	s.SendAndCount(peer, kOldType, kPrimingSsrc, 1);
+	s.Prime(peer);
 
 	// Renégociation qui abandonne VP8 pour H.264. Le numéro 96 est connu de la map
 	// précédente, mais ce qu'il désigne n'est plus négocié du tout.
 	s.Renegotiate(kNewType, VideoCodec::H264);
 
-	EXPECT_EQ(0, s.SendAndCount(peer, kOldType, kProbeSsrc, 2))
+	// Le témoin est le codec que la renégociation a retenu : lui passe.
+	EXPECT_TRUE(s.Dropped(peer, kOldType, kProbeSsrc, 3, kNewType, kProbe2Ssrc))
 		<< "un codec retiré de la négociation ne doit PAS repasser par la porte du "
 		   "rattrapage : le pair d'en face vient de le refuser";
-
-	EXPECT_EQ(1, s.SendAndCount(peer, kNewType, kProbe2Ssrc, 3))
-		<< "le codec que la renégociation a retenu, lui, passe";
 }
 
 TEST(RtpRenegotiation, RetiresThePreviousMapAsSoonAsThePeerSwitches)
@@ -220,17 +259,17 @@ TEST(RtpRenegotiation, RetiresThePreviousMapAsSoonAsThePeerSwitches)
 	VideoSession s;
 	ASSERT_TRUE(s.ok);
 
-	s.SendAndCount(peer, kOldType, kPrimingSsrc, 1);
+	s.Prime(peer);
 	s.Renegotiate(kNewType, VideoCodec::VP8);
 
 	// Le pair a reçu la réponse : il émet sous le NOUVEAU numéro, que seule la
 	// nouvelle map porte. Le repli n'a plus d'objet.
-	ASSERT_EQ(1, s.SendAndCount(peer, kNewType, kProbeSsrc, 2));
+	ASSERT_TRUE(s.Accepted(peer, kNewType, kProbeSsrc, 3));
 
 	// Un retardataire sous l'ancien numéro n'est donc plus rattrapé — le repli est
 	// fermé par la BASCULE, pas seulement par l'expiration de sa borne : sans cela
 	// il resterait ouvert cinq secondes après que l'offre/réponse a convergé.
-	EXPECT_EQ(0, s.SendAndCount(peer, kOldType, kProbe2Ssrc, 3))
+	EXPECT_TRUE(s.Dropped(peer, kOldType, kProbe2Ssrc, 4, kNewType, kWitness2Ssrc))
 		<< "le repli doit se refermer dès que le pair a basculé";
 }
 
@@ -251,15 +290,13 @@ TEST(RtpRenegotiation, APayloadTypeCommonToBothMapsIsNoProofOfSwitching)
 	session.SetReceivingRTPMap(before);
 
 	const int port = session.GetLocalPort();
-	auto send = [&](BYTE pt, DWORD ssrc, WORD seq) {
-		const int had = listener.newStreams;
+	auto accepted = [&](BYTE pt, DWORD ssrc, WORD seq) {
 		EXPECT_TRUE(peer.Send(port, pt, ssrc, seq));
-		for (int waited = 0; waited < 2000 && listener.newStreams == had; waited += 10)
-			usleep(10 * 1000);
-		return listener.newStreams - had;
+		return listener.WaitFor(ssrc);
 	};
 
-	send(kOldType, kPrimingSsrc, 1);
+	ASSERT_TRUE(peer.Send(port, kOldType, kPrimingSsrc, 1));
+	ASSERT_TRUE(accepted(kOldType, kWitnessSsrc, 2)) << "l'amorce n'a pas été traitée";
 
 	RTPMap after;
 	after[98] = AudioCodec::OPUS;   // renuméroté
@@ -268,9 +305,9 @@ TEST(RtpRenegotiation, APayloadTypeCommonToBothMapsIsNoProofOfSwitching)
 
 	// PCMU sur 0 : le pair l'émettait déjà AVANT la renégociation, donc ce paquet
 	// ne dit rien de ce qu'il a reçu. Fermer le repli là-dessus rouvrirait le trou.
-	EXPECT_EQ(1, send(0, kProbeSsrc, 2));
+	EXPECT_TRUE(accepted(0, kProbeSsrc, 3));
 
-	EXPECT_EQ(1, send(kOldType, kProbe2Ssrc, 3))
+	EXPECT_TRUE(accepted(kOldType, kProbe2Ssrc, 4))
 		<< "OPUS sous son ancien numéro doit encore être rattrapé : rien ne prouve "
 		   "que le pair a vu notre réponse";
 
