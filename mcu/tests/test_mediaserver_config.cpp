@@ -59,6 +59,10 @@ TEST(MediaserverConfig, AnEmptyFileTakesEveryDefault)
 	EXPECT_EQ(65535, config->rtpMaxPort);
 	EXPECT_TRUE(config->publicIp.empty());
 	EXPECT_TRUE(config->internalIp.empty());
+	EXPECT_EQ("", config->publicIf);
+	EXPECT_EQ("v4", config->publicFamily);
+	EXPECT_EQ("", config->internalIf);
+	EXPECT_EQ("v4", config->internalFamily);
 	EXPECT_EQ("", config->nat);
 	EXPECT_EQ("stun.l.google.com:19302", config->stunServer);
 	EXPECT_EQ("", config->defaultProfile) << "empty: AddressProfiles keeps publicv4";
@@ -114,6 +118,10 @@ max_port = 20100
 [network]
 public_ip = ["10.0.0.5", "2001:db8::5"]
 internal_ip = ["127.0.0.1"]
+public_if = "ens18"
+public_family = "both"
+internal_if = "ens19"
+internal_family = "v6"
 nat = "AUTO"
 stun_server = "stun.example.net"
 default_profile = "internalv4"
@@ -140,6 +148,10 @@ account = "acme"
 	EXPECT_EQ(20000, config->rtpMinPort);
 	EXPECT_EQ(20100, config->rtpMaxPort);
 	EXPECT_EQ(2u, config->publicIp.size());
+	EXPECT_EQ("ens18", config->publicIf);
+	EXPECT_EQ("both", config->publicFamily);
+	EXPECT_EQ("ens19", config->internalIf);
+	EXPECT_EQ("v6", config->internalFamily);
 	EXPECT_EQ("AUTO", config->nat);
 	EXPECT_EQ("stun.example.net", config->stunServer);
 	EXPECT_EQ("internalv4", config->defaultProfile);
@@ -203,6 +215,14 @@ TEST(MediaserverConfig, AddressesAreChecked)
 	ExpectRejected("[network]\nstun_server = \"\"\n", "'network.stun_server' must be a non-empty string");
 }
 
+TEST(MediaserverConfig, InterfacesAreChecked)
+{
+	ExpectRejected("[network]\npublic_if = \"eth0\"\npublic_family = \"ipv6\"\n", "'network.public_family' must be \"v4\", \"v6\" or \"both\"");
+	ExpectRejected("[network]\ninternal_if = \"eth1\"\ninternal_family = \"\"\n", "'network.internal_family' must be a non-empty string");
+	ExpectRejected("[network]\npublic_family = \"both\"\n", "'network.public_family' needs 'network.public_if'");
+	ExpectRejected("[network]\ninternal_family = \"v6\"\n", "'network.internal_family' needs 'network.internal_if'");
+}
+
 TEST(MediaserverConfig, TheSpeechClientIsChecked)
 {
 	ExpectRejected("[speech]\nurl = \"http://speech:9200\"\n", "test.toml:1:1: [speech]");
@@ -250,7 +270,7 @@ TEST(MediaserverConfig, TheShippedExampleDocumentsEveryKeyWithItsDefault)
 	const std::regex commentedKey("^#([a-z_]+ = .*)$", std::regex::multiline);
 	const std::string uncommented = std::regex_replace(example, commentedKey, "$1");
 	const size_t keys = std::distance(std::sregex_iterator(example.begin(), example.end(), commentedKey), std::sregex_iterator());
-	EXPECT_EQ(26u, keys) << "a key is missing from the shipped example";
+	EXPECT_EQ(30u, keys) << "a key is missing from the shipped example";
 
 	auto config = Parse(uncommented, error);
 	ASSERT_TRUE(config) << error;

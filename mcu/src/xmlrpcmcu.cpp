@@ -2562,12 +2562,17 @@ static xmlrpc_value* GetNetworkProfiles(xmlrpc_env *env, xmlrpc_value *param_arr
 		const std::string bindStr   = bind.IsSet() ? bind.ToString() : std::string();
 		const std::string annStr    = announced.IsSet() ? announced.ToString() : std::string();
 
-		xmlrpc_value* profile = xmlrpc_build_value(env,"{s:s,s:b,s:s,s:s,s:b}",
+		const char*       source    = available ? AddressProfiles::NameOf(AddressProfiles::SourceOf(id)) : "";
+		const std::string iface     = AddressProfiles::InterfaceOf(id);
+
+		xmlrpc_value* profile = xmlrpc_build_value(env,"{s:s,s:b,s:s,s:s,s:b,s:s,s:s}",
 			"name",      AddressProfiles::NameOf(id),
 			"available", (xmlrpc_bool)available,
 			"announced", annStr.c_str(),
 			"bind",      bindStr.c_str(),
-			"default",   (xmlrpc_bool)(id==AddressProfiles::Default()));
+			"default",   (xmlrpc_bool)(id==AddressProfiles::Default()),
+			"source",    source,
+			"interface", iface.c_str());
 
 		xmlrpc_array_append_item(env,arr,profile);
 		xmlrpc_DECREF(profile);

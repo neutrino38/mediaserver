@@ -72,6 +72,9 @@ public:
 			bool		isDefault;
 			std::string	bindAddress;
 			std::string	announcedAddress;
+			// Empty when the profile is unavailable.
+			std::string	source;
+			std::string	interface;
 		};
 		std::vector<Profile>	profiles;
 		std::string		defaultProfile;

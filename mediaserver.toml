@@ -65,6 +65,20 @@
 # Adresse du réseau interne (de service). Au plus une par famille.
 # Elle doit être portée par une interface de la machine ; en IPv4, RFC 1918.
 #internal_ip = []
+# Interface du côté public : le serveur lit son adresse au démarrage.
+# Il écarte les adresses loopback et link-local, et en IPv6 les ULA et les
+# adresses temporaires, dépréciées ou en cours de vérification (DAD).
+# Il refuse de démarrer si l'interface n'existe pas, n'est pas up, ou porte
+# zéro ou plusieurs adresses retenues de la même famille.
+# Une adresse de public_ip l'emporte sur l'interface, pour sa famille.
+# Exemple : public_if = "ens18"
+#public_if = ""
+# Familles lues sur public_if : "v4", "v6" ou "both" (les deux exigées).
+#public_family = "v4"
+# Interface du côté interne. Mêmes règles ; internal_ip l'emporte.
+#internal_if = ""
+# Familles lues sur internal_if : "v4", "v6" ou "both".
+#internal_family = "v4"
 # Adresse IPv4 publique vue de l'extérieur, quand public_ip porte l'adresse
 # locale d'un hôte derrière un NAT 1:1. "auto" la découvre par STUN.
 #nat = ""

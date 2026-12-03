@@ -97,6 +97,84 @@ Un fichier absent ou invalide arrête le serveur avec le code de sortie 78.
 systemd ne le relance pas : il faut corriger le fichier. Un argument inconnu
 sur la ligne de commande donne le code de sortie 64.
 
+### Donner une interface au lieu d'une adresse
+
+Les trois cas peuvent nommer une **interface** plutôt qu'une adresse. Le
+serveur lit alors l'adresse de cette interface au démarrage. L'exploitant n'a
+plus à recopier l'adresse, et une machine clonée ou un nouveau bail DHCP ne
+cassent plus la configuration.
+
+```toml
+[network]
+public_if = "ens18"          # côté extérieur
+public_family = "both"       # lire l'IPv4 et l'IPv6 de ens18
+internal_if = "ens19"        # côté interne, IPv4 seulement (défaut)
+```
+
+| Clé | Valeurs | Défaut |
+|---|---|---|
+| `public_if` | nom d'interface (`ens18`), jamais une adresse MAC | `""` : aucune |
+| `public_family` | `"v4"`, `"v6"` ou `"both"` | `"v4"` |
+| `internal_if` | nom d'interface | `""` : aucune |
+| `internal_family` | `"v4"`, `"v6"` ou `"both"` | `"v4"` |
+
+`"both"` exige les deux familles. Si l'interface n'a pas d'IPv6 utilisable,
+le serveur refuse de démarrer.
+
+Le serveur **écarte** ces adresses :
+
+- loopback (`127.0.0.1`, `::1`) et link-local (`169.254/16`, `fe80::/10`) ;
+- en IPv6, les adresses **temporaires** (RFC 8981, dites « privacy »), qui
+  changent toutes les quelques heures ;
+- en IPv6, les adresses **dépréciées**, et celles **en cours de
+  vérification** (DAD, détection d'adresse dupliquée) ;
+- du côté public seulement, les adresses IPv6 **ULA** (`fc00::/7`), qui ne se
+  routent pas sur Internet.
+
+Une IPv4 privée (`10/8`, `172.16/12`, `192.168/16`) est **gardée** du côté
+public. C'est le cas 2 : `public_if = "eth0"` avec `nat = "auto"`.
+
+Les règles de `public_ip` et `internal_ip` s'appliquent ensuite à l'adresse
+lue. Par exemple, une IPv4 publique sur `internal_if` empêche le démarrage.
+
+Le serveur **refuse de démarrer** dans quatre cas, et le message nomme
+l'interface :
+
+- l'interface n'existe pas ;
+- l'interface n'est pas up (`ip link` doit afficher `state UP`) ;
+- l'interface n'a aucune adresse retenue de la famille demandée ;
+- l'interface a **plusieurs** adresses retenues de la même famille.
+
+Dans le dernier cas, le serveur ne choisit pas à votre place. L'ordre des
+adresses suit l'ordre de leur configuration : une adresse ajoutée plus tard
+pour un autre service pourrait prendre la place sans bruit. Écrivez
+l'adresse voulue dans `public_ip` ou `internal_ip`.
+
+**Une adresse écrite à la main l'emporte, famille par famille.** Exemple :
+
+```toml
+[network]
+public_ip = ["203.0.113.6"]  # publicv4 : cette adresse
+public_if = "ens18"          # publicv6 : lue sur ens18
+public_family = "both"
+```
+
+Le journal de démarrage dit d'où vient chaque adresse :
+
+```
+-Profile publicv6: 2001:db8::5 (interface ens18, auto)
+-Profile publicv4: public_ip written by hand, interface ens18 not read for it
+```
+
+L'adresse est lue **une seule fois**, au démarrage. Une adresse qui change
+ensuite impose un redémarrage du service.
+
+Une interface qui reçoit son adresse tard (DHCP ou SLAAC lents) est un
+problème d'ordre de démarrage. L'unité systemd attend déjà
+`network-online.target`. Cela ne suffit que si le service réseau le signale
+vraiment : activez `systemd-networkd-wait-online` ou
+`NetworkManager-wait-online`.
+
 **Toute erreur de configuration réseau empêche le démarrage**, avec un message
 qui dit laquelle. C'est délibéré : un serveur qui démarre en annonçant une
 mauvaise adresse échoue appel après appel pendant des mois sans que rien ne le
@@ -129,7 +207,7 @@ ouverte **en UDP et en entrée**, sans quoi le média n'arrive jamais.
 |---|---|---|
 | Média RTP/RTCP | toutes interfaces | l'adresse du profil demandé par l'appel (cas 3) |
 | RTMP, WebSocket | toutes interfaces | aucune |
-| API de contrôle XML-RPC | toutes interfaces | **l'adresse interne, dès que `internal_ip` est renseignée** (cas 3) |
+| API de contrôle XML-RPC | toutes interfaces | **l'adresse interne, dès que `internal_ip` ou `internal_if` est renseignée** (cas 3) |
 
 Sauf restriction, toutes les écoutes acceptent **indifféremment IPv4 et IPv6** :
 une seule socket entend les deux familles. Il n'y a donc rien à configurer pour
@@ -534,6 +612,11 @@ Tous ces contrôles sont **bloquants**, et chaque message dit quoi corriger.
 | `nat n'accepte qu'une adresse IPv4 : le NAT IPv6 n'est pas supporte` | `nat` sur un montage IPv6 | Retirer `nat` |
 | `nat donne sans adresse publique v4` | `nat` sans adresse IPv4 dans `public_ip` | Mettre l'adresse locale dans `public_ip` |
 | `profil par defaut … indisponible` / `'network.default_profile' must be publicv4, publicv6, internalv4 or internalv6` | `default_profile` mal orthographié ou non configuré | Corriger le nom, ou configurer l'adresse correspondante |
+| `network.public_if: interface … does not exist` (ou `internal_if`) | Nom d'interface faux | Vérifier avec `ip -br link` |
+| `network.public_if: interface … is not up` | L'interface est arrêtée, ou sans porteuse | `ip link set <nom> up`, vérifier le câble |
+| `network.public_if: interface … has no usable IPv4 address (seen: …)` | Aucune adresse retenue de cette famille ; la liste dit pourquoi chaque adresse est écartée | Configurer l'adresse, ou changer `public_family` |
+| `network.public_if: interface … has 2 usable IPv4 addresses (…): choose one with public_ip` | Plusieurs adresses retenues de la même famille | Écrire l'adresse voulue dans `public_ip` (ou `internal_ip`) |
+| `'network.public_family' needs 'network.public_if'` | `"v6"` ou `"both"` sans interface | Donner `public_if`, ou retirer `public_family` |
 | `aucun profil d'adressage disponible` | Rien de configurable n'a été trouvé | Renseigner `public_ip` ou `internal_ip` |
 
 ---
@@ -548,6 +631,10 @@ Toutes ces clés vivent dans `/etc/mediaserver/mediaserver.toml`.
 | `[network]` | `nat = "<ip>"` \| `"auto"` | `""` : aucune | Adresse publique vue de l'extérieur, quand `public_ip` porte l'adresse locale d'une machine nattée. IPv4 seulement. `"auto"` la découvre par STUN et vérifie le 1:1. |
 | `[network]` | `stun_server = "<hôte[:port]>"` | `"stun.l.google.com:19302"` | Serveur interrogé par `nat = "auto"`. À remplacer par le vôtre en production. |
 | `[network]` | `internal_ip = ["<ip>", …]` | `[]` : aucune | Adresse du côté interne. Littéral IP, au plus une adresse par famille. Doit être portée par la machine ; privée en IPv4. **Restreint l'API de contrôle à cette adresse.** |
+| `[network]` | `public_if = "<nom>"` | `""` : aucune | Interface du côté extérieur : son adresse est lue au démarrage. `public_ip` l'emporte, famille par famille. |
+| `[network]` | `public_family = "v4"` \| `"v6"` \| `"both"` | `"v4"` | Familles lues sur `public_if`. `"both"` exige les deux. |
+| `[network]` | `internal_if = "<nom>"` | `""` : aucune | Interface du côté interne. `internal_ip` l'emporte, famille par famille. **Restreint l'API de contrôle à l'adresse lue.** |
+| `[network]` | `internal_family = "v4"` \| `"v6"` \| `"both"` | `"v4"` | Familles lues sur `internal_if`. |
 | `[network]` | `default_profile = "<nom>"` | `"publicv4"` | Profil employé par les appels qui n'en demandent aucun. |
 | `[rtp]` | `min_port` / `max_port` | `49152` / `65535` | Plage UDP des sessions RTP/RTCP. `min_port` vaut au moins 1024, et la plage compte au moins 50 ports. |
 | `[control]` | `port` | `8080` | Port de l'API de contrôle XML-RPC. |

@@ -16,6 +16,7 @@
 #include "websockettransport.h"
 #include "jsr309/WSEndpoint.h"
 #include "addressprofiles.h"
+#include "interfaceaddresses.h"
 #include "stunclient.h"
 #include <signal.h>
 #include <limits.h>
@@ -289,7 +290,8 @@ int main(int argc,char **argv)
 		std::string error;
 
 		//Le contrôleur a-t-il dit quelque chose de l'adressage ?
-		const bool explicitAddressing = !config->publicIp.empty() || !config->internalIp.empty();
+		const bool explicitAddressing = !config->publicIp.empty() || !config->internalIp.empty() ||
+		                                !config->publicIf.empty() || !config->internalIf.empty();
 
 		//public_ip : littéral v4/v6 ou nom d'hôte. SetAnnouncedIp valide,
 		//résout et journalise ; la table reprend son résultat canonique.
@@ -314,6 +316,65 @@ int main(int argc,char **argv)
 			{
 				Error("-MCU cannot start: network.internal_ip %s: %s\n",internalIp.c_str(),error.c_str());
 				return -1;
+			}
+		}
+
+		//public_if / internal_if : an address written by hand wins, family by family.
+		if (!config->publicIf.empty() || !config->internalIf.empty())
+		{
+			std::vector<InterfaceAddresses::Interface> interfaces;
+			if (!InterfaceAddresses::ReadAll(interfaces,error))
+			{
+				Error("-MCU cannot start: cannot read the network interfaces: %s\n",error.c_str());
+				return -1;
+			}
+
+			struct Side { const char* key; const std::string& name; const std::string& family; bool internal; };
+			const Side sides[] = {
+				{ "public_if",   config->publicIf,   config->publicFamily,   false },
+				{ "internal_if", config->internalIf, config->internalFamily, true  },
+			};
+
+			for (const Side& side : sides)
+			{
+				if (side.name.empty())
+					continue;
+
+				for (const int family : { AF_INET, AF_INET6 })
+				{
+					if (side.family != "both" && side.family != (family == AF_INET ? "v4" : "v6"))
+						continue;
+
+					const AddressProfiles::Id id = side.internal
+						? (family == AF_INET ? AddressProfiles::InternalV4 : AddressProfiles::InternalV6)
+						: (family == AF_INET ? AddressProfiles::PublicV4 : AddressProfiles::PublicV6);
+
+					if (AddressProfiles::IsAvailable(id))
+					{
+						Log("-Profile %s: %s written by hand, interface %s not read for it\n",
+						    AddressProfiles::NameOf(id),side.internal ? "internal_ip" : "public_ip",side.name.c_str());
+						continue;
+					}
+
+					IPAddress address;
+					if (!InterfaceAddresses::Select(interfaces,side.name,family,side.internal,address,error))
+					{
+						Error("-MCU cannot start: network.%s: %s\n",side.key,error.c_str());
+						return -1;
+					}
+
+					const AddressProfiles::Source source = AddressProfiles::Source::Interface;
+					const bool added = side.internal ? AddressProfiles::AddInternal(address,error,source,side.name)
+					                                 : AddressProfiles::AddPublic(address,error,source,side.name);
+					if (!added)
+					{
+						Error("-MCU cannot start: network.%s %s: %s\n",side.key,side.name.c_str(),error.c_str());
+						return -1;
+					}
+
+					Log("-Profile %s: %s (interface %s, auto)\n",
+					    AddressProfiles::NameOf(id),address.ToString().c_str(),side.name.c_str());
+				}
 			}
 		}
 
@@ -354,7 +415,7 @@ int main(int argc,char **argv)
 
 			Log("-RTPSession announced IP auto-detected as \"%s\"\n",detected);
 
-			if (!AddressProfiles::AddPublic(IPAddress::Parse(detected),error))
+			if (!AddressProfiles::AddPublic(IPAddress::Parse(detected),error,AddressProfiles::Source::Hostname))
 			{
 				Error("-MCU cannot start: auto-detected address: %s\n",error.c_str());
 				return -1;
@@ -372,9 +433,10 @@ int main(int argc,char **argv)
 			//attachée. Sur une adresse publique il n'y a rien à découvrir ; sans
 			//--public-ip il n'y a pas de socket à sonder depuis la bonne
 			//interface, et le résultat vaudrait pour n'importe quel chemin.
-			if (config->publicIp.empty() || !local.IsSet() || !local.IsPrivateV4())
+			if ((config->publicIp.empty() && config->publicIf.empty()) || !local.IsSet() || !local.IsPrivateV4())
 			{
-				Error("-MCU cannot start: network.nat = \"auto\" requires network.public_ip = [\"<adresse RFC 1918 attachee a l'hote>\"].\n"
+				Error("-MCU cannot start: network.nat = \"auto\" requires network.public_ip = [\"<adresse RFC 1918 attachee a l'hote>\"]\n"
+				      "  or network.public_if naming the interface that carries it.\n"
 				      "  C'est l'adresse locale depuis laquelle le serveur STUN est interroge ;\n"
 				      "  sur une adresse publique il n'y a pas de NAT a decouvrir.\n");
 				return -1;

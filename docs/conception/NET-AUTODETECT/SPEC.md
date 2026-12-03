@@ -1,6 +1,6 @@
-# Adresses du serveur déduites de ses interfaces
+# Adresses du serveur lues sur ses interfaces
 
-> Statut : **conception validée**. Rien n'est codé.
+> Statut : **codé**. Reste la recette sur une machine à deux cartes (§6).
 >
 > Vocabulaire : celui de [`NETWORK-CONFIGURATION.md`](../../NETWORK-CONFIGURATION.md).
 > Un **profil** est une adresse que le serveur lie et annonce : `publicv4`,
@@ -9,194 +9,193 @@
 
 ## 1. Objectif
 
-Aujourd'hui, l'exploitant écrit les adresses du serveur dans sa ligne de
-commande (`--public-ip`, `--internal-ip`). Il les recopie donc depuis la
-machine, et une adresse qui change (nouvelle machine, nouveau bail, clone
-d'une VM) casse le démarrage.
+L'exploitant écrit les adresses du serveur dans `[network]` (`public_ip`,
+`internal_ip`). Il les recopie donc depuis la machine. Une adresse qui change
+casse le démarrage : nouvelle machine, nouveau bail, clone d'une VM.
 
-Il pourra écrire plutôt :
+Il peut écrire plutôt :
 
-```sh
---public-if ens18 --public-family both \
---internal-if ens19 --internal-family v4
+```toml
+[network]
+public_if = "ens18"
+public_family = "both"
+internal_if = "ens19"
 ```
 
-Ce qui veut dire : « le côté public est l'interface `ens18`, en IPv4 et en
+Cela veut dire : « le côté public est l'interface `ens18`, en IPv4 et en
 IPv6 ; le côté interne est `ens19`, en IPv4 seulement ». Le serveur lit les
-adresses de ces interfaces au démarrage, et remplit la table des profils avec
-elles.
+adresses de ces interfaces au démarrage. Il remplit la table des profils
+avec elles.
 
-L'adresse écrite à la main reste possible. Elle sert en particulier quand une
-interface porte plusieurs adresses de la même famille.
+L'adresse écrite à la main reste possible, et elle l'emporte (§3).
 
-## 2. Ce qui existe
+## 2. Les clés
 
-- `--public-ip` et `--internal-ip` donnent une adresse, une fois par famille.
-  `--internal-ip` doit être portée par la machine ; `--public-ip` non, parce
-  qu'elle peut être l'adresse vue de l'extérieur d'un NAT.
-- Sans aucune des deux, le serveur prend l'adresse que résout le nom de la
-  machine. À défaut, la première adresse annonçable d'une interface
-  (`AddressProfiles::FirstAnnounceableLocal`). Le choix ne connaît que la
-  famille, pas l'interface.
-- `--nat` donne l'adresse publique v4 vue de l'extérieur ; `--nat auto` la
-  découvre par STUN. Rien ne change pour lui.
-- La table est figée au démarrage (`AddressProfiles::Freeze`). Rien ne change
-  non plus ici.
+| Clé | Valeurs | Défaut | Rôle |
+|---|---|---|---|
+| `public_if` | nom d'interface (`ens18`) | `""` | le côté public est cette interface |
+| `public_family` | `"v4"`, `"v6"`, `"both"` | `"v4"` | familles lues sur `public_if` |
+| `internal_if` | nom d'interface | `""` | le côté interne est cette interface |
+| `internal_family` | `"v4"`, `"v6"`, `"both"` | `"v4"` | familles lues sur `internal_if` |
 
-## 3. Les options
+La famille par défaut est `"v4"`. Une IPv6 présente sur l'interface ne crée
+donc pas un profil que l'exploitant n'a pas demandé.
 
-| Option | Valeurs | Rôle |
-|---|---|---|
-| `--public-if <nom>` | nom d'interface (`ens18`) | le côté public est cette interface |
-| `--public-family <f>` | `v4`, `v6`, `both` | familles à prendre sur `--public-if` ; `v4` par défaut |
-| `--internal-if <nom>` | nom d'interface | le côté interne est cette interface |
-| `--internal-family <f>` | `v4`, `v6`, `both` | familles à prendre sur `--internal-if` ; `v4` par défaut |
+`"both"` exige les **deux** familles. Sans IPv6 utilisable, le serveur refuse
+de démarrer. L'exploitant a demandé l'IPv6 : un serveur qui démarrerait sans
+elle ne le révélerait qu'au premier appel IPv6.
 
-La famille par défaut est `v4` : sans `--public-family`, le serveur se
-comporte comme aujourd'hui, où l'auto-détection préfère l'IPv4.
-
-`--public-ip` et `--internal-ip` restent. Avec l'interface du même côté, ils
-désignent une adresse de cette interface (§4.3). Chaque côté se configure
-seul : `--public-if eth0` avec `--internal-ip 10.0.0.5` est valide.
-
-Exemples :
-
-```sh
-# Une seule carte, IPv4 et IPv6
---public-if eth0 --public-family both
-
-# Derrière un NAT 1:1 : l'interface donne l'adresse privée, STUN la publique
---public-if eth0 --nat auto
-
-# Une carte publique, une carte de service
---public-if ens18 --public-family both --internal-if ens19
-```
-
-`--public-family both` oblige les **deux** familles. Si l'interface n'a pas
-d'adresse IPv6 utilisable, le serveur refuse de démarrer. L'exploitant a
-demandé l'IPv6 : un serveur qui démarrerait sans elle ne le révélerait qu'au
-premier appel IPv6.
+`public_family = "v6"` ou `"both"` sans `public_if` est refusé à la lecture
+du fichier. `"v4"` seul est accepté : c'est la valeur par défaut, l'écrire ne
+change rien. C'est ce qui permet à l'exemple commenté `mediaserver.toml` de
+rester valide une fois décommenté.
 
 L'interface se désigne par son **nom**, jamais par son adresse MAC. Un nom
 qui change d'une version de système à l'autre (`eth0` → `ens18`) se fige
 dans la configuration réseau (systemd-networkd, udev), pas dans le
 mediaserver.
 
+## 3. L'adresse écrite à la main l'emporte, famille par famille
+
+Exemple :
+
+```toml
+public_ip = ["203.0.113.6"]
+public_if = "ens18"
+public_family = "both"
+```
+
+`publicv4` vaut `203.0.113.6`. `publicv6` est lue sur `ens18`.
+
+`public_ip` garde toutes ses règles. Elle n'a pas à être portée par
+l'interface : elle peut être l'adresse vue de l'extérieur d'un NAT.
+
+C'est aussi la réponse au cas « plusieurs adresses sur l'interface » (§4.3).
+Désigner l'adresse v4 à la main ne fait pas perdre la v6 lue sur
+l'interface.
+
 ## 4. Choisir l'adresse d'une interface
 
-### 4.1 Quelles adresses comptent
+### 4.1 L'interface
 
-Le serveur lit les adresses de l'interface, puis écarte celles qu'on ne peut
-pas annoncer. La base est la règle d'une adresse écrite à la main
-(`IPAddress::IsAnnounceable`), plus des règles par côté et par famille :
+Le serveur refuse de démarrer si l'interface n'existe pas, ou si elle n'est
+pas up. « Up » veut dire `IFF_UP` et `IFF_RUNNING` : l'interface est activée
+et a sa porteuse. C'est l'état `UP` qu'affiche `ip link`.
+
+### 4.2 Quelles adresses comptent
 
 | Adresse | Côté public | Côté interne | Pourquoi |
 |---|---|---|---|
-| loopback, link-local (`169.254/16`, `fe80::/10`) | écartée | écartée | joignable de nulle part ailleurs |
+| loopback, link-local (`169.254/16`, `fe80::/10`), multicast | écartée | écartée | joignable de nulle part ailleurs (`IPAddress::IsAnnounceable`) |
 | v4 privée (`10/8`, `172.16/12`, `192.168/16`) | gardée | gardée | le cas nominal du NAT, côté public |
-| v4 publique | gardée | **refusée** | même règle que `--internal-ip` |
+| v4 publique | gardée | **refusée** | même règle que `internal_ip` (`AddressProfiles::AddInternal`) |
 | v6 ULA (`fc00::/7`) | écartée | gardée | une ULA ne se route pas sur Internet |
-| v6 **temporaire** (RFC 8981, « privacy ») | écartée | écartée | elle change toutes les quelques heures, alors que la table est figée |
-| v6 **dépréciée**, ou **tentative** (DAD en cours) | écartée | écartée | le noyau ne l'emploie déjà plus, ou pas encore |
+| v6 **temporaire** (RFC 8981) | écartée | écartée | elle change toutes les quelques heures, alors que la table est figée |
+| v6 **dépréciée**, **tentative** ou en échec de DAD | écartée | écartée | le noyau ne l'emploie déjà plus, ou pas encore |
 
-« Refusée » veut dire que le serveur ne démarre pas : une adresse v4
-publique sur l'interface interne est presque à coup sûr une erreur de
-câblage ou d'interface. « Écartée » veut dire qu'elle ne compte pas, et que
-les autres adresses de l'interface sont examinées.
+« Écartée » veut dire qu'elle ne compte pas. « Refusée » veut dire que le
+serveur ne démarre pas : une IPv4 publique sur l'interface interne est
+presque à coup sûr une erreur de câblage ou d'interface.
 
-**Piège** : `getifaddrs`, que le serveur emploie pour ses contrôles, ne dit
-pas si une adresse IPv6 est temporaire, dépréciée ou tentative. Il faut lire
-les drapeaux de l'adresse par netlink (`RTM_GETADDR`, drapeaux
-`IFA_F_TEMPORARY`, `IFA_F_DEPRECATED`, `IFA_F_TENTATIVE`). Sans eux, le
-serveur annoncerait une adresse temporaire dans ses SDP, et les appels
-casseraient à sa rotation.
+**Piège 1** : `getifaddrs` ne dit pas si une adresse IPv6 est temporaire,
+dépréciée ou tentative. Le serveur lit donc les adresses par netlink
+(`RTM_GETADDR`). Les drapeaux sont dans l'attribut `IFA_FLAGS` (32 bits),
+ou à défaut dans `ifa_flags` (8 bits).
 
-### 4.2 Une seule adresse : elle est prise
+**Piège 2** : `IFA_F_TEMPORARY` a la même valeur que `IFA_F_SECONDARY`. Sur
+une IPv4, ce drapeau marque un simple alias. Le serveur ne lit donc ces
+drapeaux que sur une IPv6.
 
-C'est le cas courant. Le journal de démarrage dit d'où elle vient :
+### 4.3 Une seule adresse : elle est prise
 
-```
--Profil publicv6 : 2001:db8::5 (interface ens18, auto)
-```
-
-### 4.3 Plusieurs adresses de la même famille : l'exploitant désigne
-
-Exemple : `ens18` porte `203.0.113.5` et `203.0.113.6`.
-
-Le serveur **refuse de démarrer**, liste les candidates et dit quoi écrire :
+C'est le cas courant. Le journal dit d'où elle vient :
 
 ```
--MCU cannot start: --public-if ens18 porte 2 adresses IPv4 annonçables :
-   203.0.113.5, 203.0.113.6
-   Désigner celle à employer : --public-ip <adresse>
+-Profile publicv6: 2001:db8::5 (interface ens18, auto)
 ```
 
-`--public-ip 203.0.113.6` choisit alors parmi les adresses de `ens18`. Elle
-doit être portée par cette interface : sinon c'est une faute de frappe, et
-le serveur refuse de démarrer.
+### 4.4 Plusieurs adresses de la même famille : refus
 
-Pourquoi ne pas prendre l'adresse « primaire » à sa place : l'ordre des
-adresses suit l'ordre de leur configuration. Une deuxième adresse ajoutée
-pour un autre service pourrait prendre la place sans bruit, et une mauvaise
-adresse dans le SDP ne se voit qu'au premier appel, qui reste muet. Le refus
-ne coûte qu'une fois, au premier démarrage.
-
-La règle s'applique par famille. Avec `--public-family both`, une adresse v6
-unique est prise, même si l'exploitant a dû désigner l'adresse v4.
-
-### 4.4 Interface absente, ou sans adresse
-
-Le serveur refuse de démarrer, et nomme ce qui manque :
+Exemple : `ens18` porte `203.0.113.5` et `203.0.113.6`. Le serveur refuse de
+démarrer, et liste les candidates :
 
 ```
--MCU cannot start: --public-if ens18 : aucune adresse IPv6 annonçable
-   (adresses vues : fe80::1 link-local, 2001:db8::9 temporaire)
+-MCU cannot start: network.public_if: interface ens18 has 2 usable IPv4 addresses (203.0.113.5, 203.0.113.6): choose one with public_ip
 ```
 
-Une interface qui n'a pas encore son adresse au démarrage (DHCP, SLAAC lents)
-est un problème d'ordre de démarrage, pas d'adressage. L'unité systemd
-attend déjà `network-online.target` (`mediaserver.service`). Ce n'est
-suffisant que si le service qui configure le réseau le signale vraiment
-(`systemd-networkd-wait-online`, `NetworkManager-wait-online`). Le serveur
-n'attend pas lui-même : une attente bornée retarderait seulement le même
-refus.
+Pourquoi ne pas prendre l'adresse « primaire » : l'ordre des adresses suit
+l'ordre de leur configuration. Une deuxième adresse ajoutée pour un autre
+service pourrait prendre la place sans bruit. Une mauvaise adresse dans le
+SDP ne se voit qu'au premier appel, qui reste muet. Le refus ne coûte qu'une
+fois, au premier démarrage.
 
-### 4.5 Ce qui ne change pas
+La règle s'applique par famille.
 
-- L'adresse **annoncée** reste celle de bind, sauf `publicv4` derrière
-  `--nat`.
+### 4.5 Aucune adresse retenue : refus
+
+Le message liste les adresses vues, et pourquoi chacune est écartée :
+
+```
+-MCU cannot start: network.public_if: interface ens18 has no usable IPv6 address (seen: fe80::1%ens18 loopback, link-local or multicast; 2001:db8::9 temporary)
+```
+
+Une interface qui n'a pas encore son adresse au démarrage (DHCP, SLAAC
+lents) est un problème d'ordre de démarrage. L'unité systemd attend
+`network-online.target`. Cela ne suffit que si le service réseau le signale
+vraiment (`systemd-networkd-wait-online`, `NetworkManager-wait-online`). Le
+serveur n'attend pas lui-même : une attente bornée retarderait seulement le
+même refus.
+
+**Piège 3** : ces refus sortent avec le code 255, comme les autres erreurs
+d'adressage. L'unité ne bloque les relances que sur le code 78. systemd
+relance donc le serveur en boucle tant que l'interface manque.
+
+### 4.6 Ce qui ne change pas
+
+- L'adresse **annoncée** reste celle de bind, sauf `publicv4` derrière `nat`.
+- `nat = "auto"` accepte une adresse privée lue sur `public_if`, comme une
+  adresse écrite dans `public_ip`.
 - La table reste **figée** au démarrage. Une adresse qui change ensuite
   impose un redémarrage. Suivre les changements par netlink (`RTM_NEWADDR`)
   n'est pas prévu : les appels en cours garderaient l'ancienne adresse dans
-  leur SDP, et la table figée est ce qui garantit qu'un appel est annoncé de
-  la même façon du début à la fin.
-- Un `--internal-if` restreint l'API de contrôle à l'adresse interne retenue,
-  comme `--internal-ip`.
+  leur SDP. La table figée garantit qu'un appel est annoncé de la même façon
+  du début à la fin.
+- Un `internal_if` restreint l'API de contrôle à l'adresse interne lue,
+  comme `internal_ip`. Le serveur XML-RPC lit la table des profils, pas la
+  configuration.
 
-## 5. Ce que le serveur publie
+## 5. Construction
 
-- **Le journal** de démarrage dit, pour chaque profil, l'adresse, l'interface
-  et l'origine : `auto` (seule adresse annonçable de l'interface) ou `manual`
-  (écrite à la main).
-- **`/status/general`** et `GetNetworkProfiles` ajoutent à chaque profil
-  `interface` (vide pour une adresse écrite à la main sans interface) et
-  `source` (`auto` ou `manual`). L'exploitant vérifie ainsi ce que le serveur
-  a retenu sans lire le journal.
+- `InterfaceAddresses::Select` (`mcu/src/interfaceaddresses.cpp`) est une
+  fonction pure. Elle reçoit les interfaces (nom, état, adresses et
+  drapeaux), un nom, une famille et un côté. Elle rend l'adresse, ou l'erreur
+  à afficher.
+- `InterfaceAddresses::ReadAll` remplit cette liste par netlink
+  (`RTM_GETLINK`, puis `RTM_GETADDR`).
+- `main()` passe le résultat à `AddressProfiles::AddPublic` ou `AddInternal`,
+  qui gardent leurs contrôles. Il saute une famille déjà remplie par
+  `public_ip` ou `internal_ip`.
 
-## 6. Construction et plan
+Tests (`mcu/tests/test_interface_addresses.cpp`) : `Select` sur des
+interfaces écrites à la main, et `ReadAll` comparée à `getifaddrs` sur la
+machine de test.
 
-- **Une fonction pure** choisit les adresses. Elle reçoit la liste des
-  adresses de la machine (interface, adresse, drapeaux) et les options. Elle
-  rend les profils, ou l'erreur à afficher. Les tests lui donnent des listes
-  écrites à la main : plusieurs adresses, temporaires, dépréciées, ULA côté
-  public, v4 publique côté interne, interface absente. Aucun test n'a besoin
-  d'une vraie interface.
-- **La lecture netlink** est à part, et petite : elle remplit cette liste.
-- `main()` appelle les deux, puis passe le résultat à `AddressProfiles`, qui
-  garde ses contrôles (`Add*`, `SetNat`, `Freeze`).
+## 6. Ce que le serveur publie
 
-| Lot | Contenu | Condition de fin |
-|---|---|---|
-| 1 | La fonction pure et ses tests | tests verts, sans réseau |
-| 2 | Lecture netlink, options, journal, `/status/general`, `GetNetworkProfiles` | démarrage vérifié sur une VM à deux cartes, IPv4 et IPv6 |
-| 3 | `NETWORK-CONFIGURATION.md` : un cas « par interface », le tableau des options | relu par un exploitant |
+`/status/general` et `GetNetworkProfiles` (API `/mcu` et `/jsr309`) donnent,
+pour chaque profil :
+
+- `source` : `"manual"` (`public_ip`, `internal_ip`), `"interface"`
+  (`public_if`, `internal_if`) ou `"hostname"` (rien n'est configuré). `""`
+  pour un profil indisponible ;
+- `interface` : le nom de l'interface lue, `""` hors `"interface"`.
+
+L'exploitant vérifie ainsi ce que le serveur a retenu, sans lire le journal.
+Les deux champs s'ajoutent aux autres, qui ne changent pas : un contrôleur
+écrit pour une version précédente les ignore.
+
+`GetNetworkProfiles` n'a pas d'équivalent dans les schémas MOTELI v2
+d'elixip (`moteli_mcu.proto`, `moteli_jsr309.proto`). Il n'y a donc aucun
+message à mettre à jour.
+
+Recette non faite : démarrage sur une machine à deux cartes, IPv4 et IPv6.
