@@ -174,10 +174,20 @@ fi
 %license %{_defaultlicensedir}/mediaserver-speech-%{version}/LICENSE.md
 
 %changelog
-* Mon Nov 23 2026 Emmanuel BUU <emmanuel.buu@ives.fr>
+* Thu Dec 03 2026 Emmanuel BUU <emmanuel.buu@ives.fr>
 - version 1.20.0
+- mediaserver : tous les reglages dans /etc/mediaserver/mediaserver.toml ;
+  la ligne de commande ne garde que --config, --check, --hwprobe, --help.
+  /etc/sysconfig/mediaserver n'est plus livre ni lu (.rpmsave si modifie)
+- speech-server : configuration dans /etc/mediaserver/speech-server.toml,
+  cles en snake_case ; --api-key-file remplace par [mistral] key_file.
+  speech-config.json n'est plus livre ni lu
+- un fichier absent ou invalide arrete le service (code 78, pas de
+  relance) avec fichier:ligne:colonne. Pas de conversion : reporter
+  l'ancienne configuration a la main (releases/RELEASE-1.20.0.md)
+- BuildRequires tomlplusplus-devel (EPEL, en-tetes seuls)
 - speech-server : quatrieme fonction, pred, qui propose la suite d'un texte
-  en cours de frappe. Coupee par defaut (limits.maxSessions.pred = 0)
+  en cours de frappe. Coupee par defaut (limits.max_sessions.pred = 0)
 
 * Sat Oct 24 2026 Emmanuel BUU <emmanuel.buu@ives.fr>
 - version 1.19.1, release 4
