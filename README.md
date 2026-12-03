@@ -275,9 +275,13 @@ systemctl restart mediaserver
 | `nat` | `""` | Public address seen from the outside, when `public_ip` carries the **local** address of a NATed host (IPv4 only). `"auto"` discovers it through STUN. |
 | `stun_server` | `"stun.l.google.com:19302"` | Server queried by `nat = "auto"`. |
 | `internal_ip` | `[]` | Address of the **inside** (service network, SBC mode), at most one per family. **Restricts the control API to this address.** |
+| `public_if` | `""` | Interface of the **outside**: its address is read at startup. `public_ip` wins, family by family. |
+| `public_family` | `"v4"` | Families read on `public_if`: `"v4"`, `"v6"` or `"both"`. |
+| `internal_if` | `""` | Interface of the **inside**. `internal_ip` wins, family by family. **Restricts the control API to the address read.** |
+| `internal_family` | `"v4"` | Families read on `internal_if`. |
 | `default_profile` | `"publicv4"` | Profile used by a call that requests none: `publicv4`, `publicv6`, `internalv4`, `internalv6`. |
 
-> 📖 **These five keys of `[network]` are configured together, and the details
+> 📖 **These keys of `[network]` are configured together, and the details
 > are in a dedicated document: [NETWORK-CONFIGURATION.md](docs/NETWORK-CONFIGURATION.md).**
 > It goes by use case — public address carried by the host, public address
 > behind a 1:1 NAT, two addresses (public + internal) — and gives the ports to

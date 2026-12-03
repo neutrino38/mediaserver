@@ -24,11 +24,25 @@ void ReadInternalIp(ConfigSection& network, MediaserverConfig& config)
 		network.Fail("internal_ip", "'network.internal_ip' holds two addresses of the same family");
 }
 
+void ReadInterface(ConfigSection& network, const char* ifKey, const char* familyKey,
+                   std::string& name, std::string& family)
+{
+	network.String(ifKey, name);
+	network.String(familyKey, family, false);
+	if (family != "v4" && family != "v6" && family != "both")
+		network.Fail(familyKey, std::string("'network.") + familyKey + "' must be \"v4\", \"v6\" or \"both\"");
+	// "v4" is the default: writing it alone changes nothing.
+	if (family != "v4" && name.empty())
+		network.Fail(familyKey, std::string("'network.") + familyKey + "' needs 'network." + ifKey + "'");
+}
+
 void ReadNetwork(ConfigSection network, MediaserverConfig& config)
 {
 	// Literals or host names, resolved at startup: AddressProfiles checks the families.
 	network.StringList("public_ip", config.publicIp, 2);
 	ReadInternalIp(network, config);
+	ReadInterface(network, "public_if", "public_family", config.publicIf, config.publicFamily);
+	ReadInterface(network, "internal_if", "internal_family", config.internalIf, config.internalFamily);
 
 	network.String("nat", config.nat);
 	if (!config.nat.empty() && strcasecmp(config.nat.c_str(), "auto") != 0 && !IPAddress::Parse(config.nat).IsSet())

@@ -36,6 +36,11 @@ struct MediaserverConfig
 
 	std::vector<std::string> publicIp;
 	std::vector<std::string> internalIp;
+	// Empty: no detection on that side. Family: "v4", "v6" or "both".
+	std::string	publicIf;
+	std::string	publicFamily = "v4";
+	std::string	internalIf;
+	std::string	internalFamily = "v4";
 	std::string	nat;
 	std::string	stunServer = "stun.l.google.com:19302";
 	// Empty: the file does not choose, AddressProfiles keeps publicv4.
