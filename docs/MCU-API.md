@@ -938,12 +938,24 @@ Les adresses que le serveur peut employer, et celle qu'il emploie par défaut.
 
 ```
 [ { name: "publicv4", available: true, announced: "203.0.113.12",
-    bind: "192.168.1.10", default: true }, … ]
+    bind: "192.168.1.10", default: true,
+    source: "interface", interface: "ens18" }, … ]
 ```
 
 `bind` vaut `""` quand le serveur écoute sur toutes les interfaces (cas d'une
 adresse publique non attachée, mode NAT historique). `announced` est ce qu'il faut
 publier dans le SDP.
+
+`source` dit d'où vient l'adresse :
+
+- `"manual"` : écrite dans `public_ip` ou `internal_ip` ;
+- `"interface"` : lue sur `public_if` ou `internal_if`, nommée dans `interface` ;
+- `"hostname"` : rien n'est configuré, le serveur a pris l'adresse de son nom d'hôte ;
+- `""` : le profil est indisponible.
+
+`interface` vaut `""` hors `source: "interface"`. Un contrôleur écrit pour une
+version précédente ignore ces deux champs sans dommage : les autres sont
+inchangés.
 
 > **À interroger, plutôt qu'à recopier.** Un profil indisponible est refusé à
 > l'appel : le contrôleur doit savoir *avant* ce qu'il peut demander. Écrire la

@@ -54,6 +54,17 @@ public:
 		Count
 	};
 
+	// Where the address of a profile comes from.
+	enum class Source
+	{
+		Manual,		// public_ip / internal_ip
+		Interface,	// public_if / internal_if
+		Hostname	// nothing configured: host name, or first local address
+	};
+
+	// "manual" · "interface" · "hostname"
+	static const char* NameOf(Source source);
+
 	// -----------------------------------------------------------------
 	// Noms exposés — ceux de l'API de contrôle et de la CLI
 	// -----------------------------------------------------------------
@@ -84,7 +95,8 @@ public:
 	//   - adresse non attachée -> bind vide, c'est-à-dire l'écoute historique
 	//                           « toutes interfaces », et l'adresse ne sert
 	//                           qu'à l'annonce.
-	static bool AddPublic(const IPAddress& bind, std::string& error);
+	static bool AddPublic(const IPAddress& bind, std::string& error,
+	                      Source source = Source::Manual, const std::string& interface = std::string());
 
 	// `--internal-ip <addr>` : côté réseau de service.
 	//   v4 -> DOIT être privée (`IsPrivateV4`) : trente ans de NAT font qu'une
@@ -99,7 +111,8 @@ public:
 	// interne sert précisément à choisir l'interface de service, elle n'a aucun
 	// sens si elle n'est portée par aucune. Option neuve, donc aucune
 	// compatibilité à ménager — autant attraper la faute de frappe au démarrage.
-	static bool AddInternal(const IPAddress& bind, std::string& error);
+	static bool AddInternal(const IPAddress& bind, std::string& error,
+	                        Source source = Source::Manual, const std::string& interface = std::string());
 
 	// `--nat <addr>` : adresse publique v4 vue de l'extérieur. Ne s'applique
 	// qu'à `publicv4` ; la cohérence (existe-t-il un publicv4 ?) est vérifiée
@@ -126,6 +139,8 @@ public:
 	static IPAddress BindAddress(Id id);        // vide si indisponible
 	static IPAddress AnnouncedAddress(Id id);   // vide si indisponible
 	static Id        Default();
+	static Source    SourceOf(Id id);           // Manual si indisponible
+	static std::string InterfaceOf(Id id);      // vide hors Source::Interface
 
 	// Combien de profils sont disponibles.
 	static int AvailableCount();

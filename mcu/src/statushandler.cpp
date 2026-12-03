@@ -287,6 +287,9 @@ void StatusHandler::Collect(Info& info,time_t now)
 			? AddressProfiles::BindAddress(id).ToString() : "";
 		profile.announcedAddress = profile.available
 			? AddressProfiles::AnnouncedAddress(id).ToString() : "";
+		profile.source		= profile.available
+			? AddressProfiles::NameOf(AddressProfiles::SourceOf(id)) : "";
+		profile.interface	= AddressProfiles::InterfaceOf(id);
 
 		info.profiles.push_back(profile);
 	}
@@ -422,6 +425,8 @@ std::string StatusHandler::RenderJSON(const Info& info)
 		out += ",\"default\":"	+ JsonBool(p.isDefault);
 		out += ",\"bindAddress\":"	+ JsonString(p.bindAddress);
 		out += ",\"announcedAddress\":" + JsonString(p.announcedAddress);
+		out += ",\"source\":"	+ JsonString(p.source);
+		out += ",\"interface\":"	+ JsonString(p.interface);
 		out += "}";
 	}
 	out += "]";
@@ -559,10 +564,12 @@ std::string StatusHandler::RenderText(const Info& info)
 			continue;
 		}
 
-		snprintf(buf,sizeof(buf),"                 %-11s %-20s %-20s%s\n",
+		const std::string origin = p.interface.empty() ? p.source : p.source + " " + p.interface;
+		snprintf(buf,sizeof(buf),"                 %-11s %-20s %-20s %s%s\n",
 			p.name.c_str(),
 			p.bindAddress.empty() ? "*" : p.bindAddress.c_str(),
 			p.announcedAddress.c_str(),
+			origin.c_str(),
 			p.isDefault ? " (defaut)" : "");
 		out += buf;
 	}

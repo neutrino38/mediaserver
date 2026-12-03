@@ -363,8 +363,9 @@ int main(int argc,char **argv)
 						return -1;
 					}
 
-					const bool added = side.internal ? AddressProfiles::AddInternal(address,error)
-					                                 : AddressProfiles::AddPublic(address,error);
+					const AddressProfiles::Source source = AddressProfiles::Source::Interface;
+					const bool added = side.internal ? AddressProfiles::AddInternal(address,error,source,side.name)
+					                                 : AddressProfiles::AddPublic(address,error,source,side.name);
 					if (!added)
 					{
 						Error("-MCU cannot start: network.%s %s: %s\n",side.key,side.name.c_str(),error.c_str());
@@ -414,7 +415,7 @@ int main(int argc,char **argv)
 
 			Log("-RTPSession announced IP auto-detected as \"%s\"\n",detected);
 
-			if (!AddressProfiles::AddPublic(IPAddress::Parse(detected),error))
+			if (!AddressProfiles::AddPublic(IPAddress::Parse(detected),error,AddressProfiles::Source::Hostname))
 			{
 				Error("-MCU cannot start: auto-detected address: %s\n",error.c_str());
 				return -1;

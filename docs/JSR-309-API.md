@@ -856,10 +856,13 @@ Aucun paramètre — c'est une propriété du serveur, pas d'une session.
 
 | Méthode | Paramètres | `returnVal` |
 |---------|-----------|-------------|
-| `GetNetworkProfiles` | — | `[ { name, available, announced, bind, default }, … ]` (les quatre profils) |
+| `GetNetworkProfiles` | — | `[ { name, available, announced, bind, default, source, interface }, … ]` (les quatre profils) |
 
 `bind` vaut `""` quand le serveur écoute sur toutes les interfaces ; `announced`
-est ce qu'il faut publier dans le SDP. Même méthode, même contrat que côté MCU.
+est ce qu'il faut publier dans le SDP. `source` vaut `"manual"`, `"interface"`
+ou `"hostname"`, et `""` pour un profil indisponible. `interface` nomme
+l'interface lue quand `source` vaut `"interface"`. Même méthode, même contrat
+que côté MCU (`MCU-API.md` §6.7).
 
 > **À interroger, plutôt qu'à recopier** : un profil indisponible est refusé à
 > l'appel, donc le contrôleur doit savoir *avant* ce qu'il peut demander. La liste

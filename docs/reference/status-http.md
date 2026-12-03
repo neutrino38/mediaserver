@@ -72,7 +72,8 @@ Le réserver au réseau d'administration.
     "defaultProfile": "publicv4",
     "profiles": [
       { "name": "publicv4", "available": true, "default": true,
-        "bindAddress": "172.21.105.71", "announcedAddress": "203.0.113.9" }
+        "bindAddress": "172.21.105.71", "announcedAddress": "203.0.113.9",
+        "source": "interface", "interface": "eth0" }
     ],
     "rtpPortRange": { "min": 49152, "max": 65535 },
     "websocketUrl": "ws://203.0.113.9:19090",
@@ -164,6 +165,12 @@ Les deux sont égales, **sauf** pour `publicv4` derrière NAT. Un `bindAddress`
 **vide** n'est pas une panne : c'est l'écoute sur toutes les interfaces, le cas
 nominal d'une adresse annoncée qui vit sur le routeur. Le rendu texte l'affiche
 `*` pour cette raison.
+
+`source` dit d'où vient l'adresse : `"manual"` (`public_ip`, `internal_ip`),
+`"interface"` (`public_if`, `internal_if`), ou `"hostname"` (rien n'est
+configuré). Elle vaut `""` pour un profil indisponible. `interface` nomme
+l'interface lue, et vaut `""` hors `"interface"`. Le rendu texte affiche les
+deux après l'adresse annoncée, par exemple `interface eth0`.
 
 C'est la même table que celle lue par les jambes RTP et par la méthode
 `GetNetworkProfiles`, pas une copie. Modèle complet pour l'exploitant :

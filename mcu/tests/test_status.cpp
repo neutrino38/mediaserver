@@ -217,6 +217,33 @@ TEST(Status, UnProfilNatteMontreSesDEUXAdresses)
 	AddressProfiles::Reset();
 }
 
+TEST(Status, AProfileSaysWhereItsAddressComesFrom)
+{
+	AddressProfiles::Reset();
+
+	std::string error;
+	ASSERT_TRUE(AddressProfiles::AddPublic(IPAddress::Parse("192.0.2.5"),error,AddressProfiles::Source::Interface,"ens18")) << error;
+	ASSERT_TRUE(AddressProfiles::AddPublic(IPAddress::Parse("2001:db8::5"),error)) << error;
+	ASSERT_TRUE(AddressProfiles::Freeze(error)) << error;
+
+	const StatusHandler::Info info = CollectFixture();
+	const std::string json = StatusHandler::RenderJSON(info);
+	const std::string text = StatusHandler::RenderText(info);
+
+	ASSERT_EQ((size_t) AddressProfiles::Count,info.profiles.size());
+	EXPECT_EQ("interface",info.profiles[AddressProfiles::PublicV4].source);
+	EXPECT_EQ("ens18",info.profiles[AddressProfiles::PublicV4].interface);
+	EXPECT_EQ("manual",info.profiles[AddressProfiles::PublicV6].source);
+	EXPECT_EQ("",info.profiles[AddressProfiles::PublicV6].interface);
+	EXPECT_EQ("",info.profiles[AddressProfiles::InternalV4].source) << "an unavailable profile has no source";
+
+	EXPECT_NE(std::string::npos,json.find("\"source\":\"interface\",\"interface\":\"ens18\"")) << json;
+	EXPECT_NE(std::string::npos,json.find("\"source\":\"manual\",\"interface\":\"\"")) << json;
+	EXPECT_NE(std::string::npos,text.find("interface ens18")) << text;
+
+	AddressProfiles::Reset();
+}
+
 /* -------------------------- Rendus ------------------------- */
 
 TEST(Status, LeJsonEstBienForme)

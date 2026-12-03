@@ -1,6 +1,6 @@
 # Adresses du serveur lues sur ses interfaces
 
-> Statut : **lots 1 et 2 codés**. Reste le lot 3 (§6).
+> Statut : **codé**. Reste la recette sur une machine à deux cartes (§6).
 >
 > Vocabulaire : celui de [`NETWORK-CONFIGURATION.md`](../../NETWORK-CONFIGURATION.md).
 > Un **profil** est une adresse que le serveur lie et annonce : `publicv4`,
@@ -180,14 +180,22 @@ Tests (`mcu/tests/test_interface_addresses.cpp`) : `Select` sur des
 interfaces écrites à la main, et `ReadAll` comparée à `getifaddrs` sur la
 machine de test.
 
-## 6. Reste à faire
+## 6. Ce que le serveur publie
 
-| Lot | Contenu | Condition de fin |
-|---|---|---|
-| 3 | `/status/general` et `GetNetworkProfiles` publient, pour chaque profil, `interface` et `source` (`auto` ou `manual`) | l'exploitant vérifie ce que le serveur a retenu sans lire le journal |
+`/status/general` et `GetNetworkProfiles` (API `/mcu` et `/jsr309`) donnent,
+pour chaque profil :
 
-`GetNetworkProfiles` est une méthode XML-RPC : la changer impose de mettre à
-jour les schémas protobuf MOTELI v2 du dépôt elixip dans le même jeu de
-changements.
+- `source` : `"manual"` (`public_ip`, `internal_ip`), `"interface"`
+  (`public_if`, `internal_if`) ou `"hostname"` (rien n'est configuré). `""`
+  pour un profil indisponible ;
+- `interface` : le nom de l'interface lue, `""` hors `"interface"`.
+
+L'exploitant vérifie ainsi ce que le serveur a retenu, sans lire le journal.
+Les deux champs s'ajoutent aux autres, qui ne changent pas : un contrôleur
+écrit pour une version précédente les ignore.
+
+`GetNetworkProfiles` n'a pas d'équivalent dans les schémas MOTELI v2
+d'elixip (`moteli_mcu.proto`, `moteli_jsr309.proto`). Il n'y a donc aucun
+message à mettre à jour.
 
 Recette non faite : démarrage sur une machine à deux cartes, IPv4 et IPv6.

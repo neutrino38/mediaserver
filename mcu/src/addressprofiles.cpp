@@ -24,6 +24,8 @@ namespace
 		IPAddress bind;        //réellement attachée : ce que la socket lie
 		IPAddress announced;   //ce que voit le pair ; == bind sauf NAT
 		bool      set = false;
+		AddressProfiles::Source source = AddressProfiles::Source::Manual;
+		std::string interface;
 	};
 
 	Profile                    profiles[AddressProfiles::Count];
@@ -113,6 +115,18 @@ const char* AddressProfiles::NameOf(Id id)
 	return kNames[id];
 }
 
+const char* AddressProfiles::NameOf(Source source)
+{
+	switch (source)
+	{
+		case Source::Interface:	return "interface";
+		case Source::Hostname:	return "hostname";
+		case Source::Manual:	break;
+	}
+
+	return "manual";
+}
+
 bool AddressProfiles::ParseId(const char* name, Id& out)
 {
 	if (!name || !*name)
@@ -132,7 +146,8 @@ bool AddressProfiles::ParseId(const char* name, Id& out)
 	return false;
 }
 
-bool AddressProfiles::AddPublic(const IPAddress& bind, std::string& error)
+bool AddressProfiles::AddPublic(const IPAddress& bind, std::string& error,
+                                Source source, const std::string& interface)
 {
 	std::lock_guard<std::mutex> lock(mutex);
 
@@ -153,11 +168,14 @@ bool AddressProfiles::AddPublic(const IPAddress& bind, std::string& error)
 	profiles[id].bind      = AddressProfiles::IsLocallyAttached(bind) ? bind : IPAddress();
 	profiles[id].announced = bind;   //NAT éventuel appliqué par Freeze
 	profiles[id].set       = true;
+	profiles[id].source    = source;
+	profiles[id].interface = interface;
 
 	return true;
 }
 
-bool AddressProfiles::AddInternal(const IPAddress& bind, std::string& error)
+bool AddressProfiles::AddInternal(const IPAddress& bind, std::string& error,
+                                  Source source, const std::string& interface)
 {
 	std::lock_guard<std::mutex> lock(mutex);
 
@@ -173,6 +191,8 @@ bool AddressProfiles::AddInternal(const IPAddress& bind, std::string& error)
 	profiles[id].bind      = bind;
 	profiles[id].announced = bind;
 	profiles[id].set       = true;
+	profiles[id].source    = source;
+	profiles[id].interface = interface;
 
 	return true;
 }
@@ -322,6 +342,26 @@ AddressProfiles::Id AddressProfiles::Default()
 	std::lock_guard<std::mutex> lock(mutex);
 
 	return defaultId;
+}
+
+AddressProfiles::Source AddressProfiles::SourceOf(Id id)
+{
+	std::lock_guard<std::mutex> lock(mutex);
+
+	if (id < 0 || id >= Count || !profiles[id].set)
+		return Source::Manual;
+
+	return profiles[id].source;
+}
+
+std::string AddressProfiles::InterfaceOf(Id id)
+{
+	std::lock_guard<std::mutex> lock(mutex);
+
+	if (id < 0 || id >= Count || !profiles[id].set)
+		return std::string();
+
+	return profiles[id].interface;
 }
 
 int AddressProfiles::AvailableCount()
