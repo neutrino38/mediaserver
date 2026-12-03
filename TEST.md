@@ -14,8 +14,9 @@ couvre la conception, l'organisation et les défauts mis au jour.
 Depuis le répertoire `mcu/` (là où `install.ksh` invoque `make`) :
 
 ```sh
-make check     # compile puis exécute toute la suite
-make tests     # compile seulement (produit tests/runtests)
+make -j4 check         # compile puis exécute toute la suite, en parallèle
+make check-serial      # la même suite, dans un seul processus
+make -j4 tests         # compile seulement (produit tests/runtests)
 ./tests/runtests               # relancer sans recompiler
 ./tests/runtests --gtest_filter='RtmpChunk.*'   # filtrer une suite
 GTEST_MCU_DEBUG=1 ./tests/runtests              # tracer les Debug() du mcu
@@ -30,8 +31,9 @@ GTEST_MCU_LOG=- ./tests/runtests                # logs du mcu sur stdout (défau
   soit tout sauf `main.o`/`rtmptest.o`/`wstest.o`), qui doivent donc avoir été
   bâtis au préalable — le plus simple est de lancer d'abord un
   `./install.ksh localcompile` (qui bâtit aussi les sous-modules libmedikit,
-  libbfcp et libvad). `make check` (re)compile ensuite juste les sources de test
-  et relie.
+  libbfcp et libvad). `make check` (re)compile ensuite les seules sources de test
+  modifiées, une par objet, et relie. L'exécution parallèle est décrite dans
+  `mcu/tests/README.md`.
 
 > **Pas de `-lgtest_main`.** La suite fournit son **propre `main()`**
 > (`test_env.cpp`), qui installe l'environnement global : mode debug coupé et

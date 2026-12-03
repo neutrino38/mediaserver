@@ -333,6 +333,7 @@ clean:
 	rm -f "$(BIN)/mcu"
 	rm -f "$(BIN)/flashstreamer"
 	rm -f $(BUILD)/*.d
+	rm -rf $(BUILD)/tests
 
 install:
 	cp $(BUILD)/mcu $(TARGET)/mediaserver
@@ -423,22 +424,53 @@ TEST_PCAP    ?= $(abspath tests/fixtures/rtp_rtcp.pcap)
 # le dire (20 minutes de CPU au lieu de 90 s).
 TESTBIN = tests/runtests$(if $(filter-out debug,$(TAG)),-$(TAG),)
 
+# One object per test source: touching a test recompiles that file only, and
+# `make -j` compiles them in parallel.
+TESTBUILD    = $(BUILD)/tests
+TESTOBJS     = $(patsubst tests/%.cpp,$(TESTBUILD)/%.o,$(TESTSRCS))
+TESTDEFS     = -DTEST_PCAP_FILE='"$(TEST_PCAP)"' \
+	-DSPEECH_SERVER_BIN='"$(abspath $(BIN)/speech-server)"' \
+	-DSPEECH_FIXTURES_DIR='"$(abspath tests/fixtures/speech)"' \
+	-DMEDIASERVER_TOML_EXAMPLE='"$(abspath ../mediaserver.toml)"' \
+	-DSPEECH_SERVER_TOML_EXAMPLE='"$(abspath ../speech-server.toml)"'
+
+# The objects that use these macros depend on this file, rewritten only when
+# TESTDEFS changes: `make check TEST_PCAP=...` then recompiles them alone.
+TESTDEFSFILE = $(TESTBUILD)/defines
+ifneq ($(TESTDEFS),$(file <$(TESTDEFSFILE)))
+$(shell mkdir -p $(TESTBUILD))
+$(file >$(TESTDEFSFILE),$(TESTDEFS))
+endif
+
+$(TESTBUILD):
+	mkdir -p $@
+
+TESTDEFUSERS = $(patsubst tests/%.cpp,$(TESTBUILD)/%.o,$(shell grep -l -E \
+	'TEST_PCAP_FILE|SPEECH_SERVER_BIN|SPEECH_FIXTURES_DIR|_TOML_EXAMPLE' $(TESTSRCS)))
+$(TESTDEFUSERS): $(TESTDEFSFILE)
+
+$(TESTBUILD)/%.o: tests/%.cpp | $(TESTBUILD)
+	$(CXX) $(CXXFLAGS) $(GTEST_CFLAGS) $(TESTDEFS) -MMD -MP -MF $(@:.o=.d) -MT $@ -c $< -o $@
+
 # $(BUILD) en prerequis ORDER-ONLY, pas `mkdirs` : celui-ci n'etant pas un fichier,
 # il etait toujours plus recent que tests/runtests et forcait la recompilation de
 # TOUTE la suite gtest a chaque `make check`, meme sans modification.
-$(TESTBIN): $(OBJS) $(SPEECHOBJS) $(TESTSRCS) $(MEDKITLIB) | $(BUILD)
-	$(CXX) $(CXXFLAGS) $(GTEST_CFLAGS) -DTEST_PCAP_FILE='"$(TEST_PCAP)"' \
-		-DSPEECH_SERVER_BIN='"$(abspath $(BIN)/speech-server)"' \
-		-DSPEECH_FIXTURES_DIR='"$(abspath tests/fixtures/speech)"' \
-		-DMEDIASERVER_TOML_EXAMPLE='"$(abspath ../mediaserver.toml)"' \
-		-DSPEECH_SERVER_TOML_EXAMPLE='"$(abspath ../speech-server.toml)"' \
-		$(TESTSRCS) $(BUILDOBJSTEST) \
+$(TESTBIN): $(OBJS) $(SPEECHOBJS) $(TESTOBJS) $(MEDKITLIB) | $(BUILD)
+	$(CXX) $(CXXFLAGS) $(TESTOBJS) $(BUILDOBJSTEST) \
 		-o $(TESTBIN) $(LDFLAGS) -lcurl $(VADLD) $(GTEST_LIBS)
 
 tests: $(TESTBIN)
 
 # tests/test_speech_server.cpp runs the speech-server binary.
+# `check` runs the suites in parallel processes (tests/run_parallel.py), never
+# splitting a suite; CHECK_JOBS sets how many at a time (default: twice the
+# cores, at least 4: the suite mostly waits). The mcu logs go to
+# $(TESTBUILD)/run/batch-*.log. `check-serial` runs one process, as before.
+CHECK_JOBS ?= $(shell n=`nproc`; if [ $$n -gt 2 ]; then echo `expr $$n \* 2`; else echo 4; fi)
 check: $(TESTBIN) $(BIN)/speech-server
+	python3 tests/run_parallel.py $(TESTBIN) $(TESTBUILD)/run --jobs $(CHECK_JOBS)
+
+check-serial: $(TESTBIN) $(BIN)/speech-server
 	./$(TESTBIN)
 
 # Suite IPv6 (tag :ipv6, cf. tests/test_ipv6.cpp).
@@ -472,9 +504,9 @@ check-speech-comp: $(TESTBIN)
 check-speech-pred: $(TESTBIN)
 	./$(TESTBIN) --gtest_filter='DISABLED_SpeechPredReference*' --gtest_also_run_disabled_tests
 
-.PHONY: tests check check-ipv6 check-speech-comp check-speech-pred check-ratecontrol check-senderbwe check-transcoder
+.PHONY: tests check check-serial check-ipv6 check-speech-comp check-speech-pred check-ratecontrol check-senderbwe check-transcoder
 
 ############################################
 # Dependances generees automatiquement (headers -> objets)
 ############################################
--include $(wildcard $(BUILD)/*.d)
+-include $(wildcard $(BUILD)/*.d $(BUILD)/tests/*.d)

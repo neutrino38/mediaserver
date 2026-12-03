@@ -482,8 +482,10 @@ TEST_F(SpeechClient, ASlowTokenBlocksNeitherReactorNorClock)
 	running = false;
 	clock.join();
 
-	EXPECT_LT(startUs.load(), 5000) << "Start() waited";
-	EXPECT_LT(maxGapMs.load(), 80) << "the clock missed beats";
+	// The token answers in 3 s: a blocking Start() or clock would wait that long.
+	// The margins below absorb a loaded machine, not a blocking call.
+	EXPECT_LT(startUs.load(), 500000) << "Start() waited";
+	EXPECT_LT(maxGapMs.load(), 1000) << "the clock missed beats";
 
 	flow->Stop();
 	service->End();

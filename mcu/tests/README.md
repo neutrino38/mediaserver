@@ -12,10 +12,33 @@ et `mcu/src/wstest.cpp` par des tests autonomes, déterministes et assertifs.
 Depuis le répertoire `mcu/` (là où `install.ksh` invoque `make`) :
 
 ```sh
-make check     # compile puis exécute toute la suite
-make tests     # compile seulement (produit tests/runtests)
-./tests/runtests               # relancer sans recompiler
+make -j4 check         # compile puis exécute toute la suite, en parallèle
+make check-serial      # la même suite, dans un seul processus
+make -j4 tests         # compile seulement (produit tests/runtests)
+./tests/runtests       # relancer sans recompiler
 ```
+
+Chaque source de test a son objet, dans `media/build/debug/tests/`. Un fichier
+de test modifié se recompile donc seul, en une dizaine de secondes, et `-j`
+compile plusieurs fichiers à la fois.
+
+`make check` répartit les suites entre plusieurs processus
+(`tests/run_parallel.py`). Une suite n'est jamais coupée : ses tests restent
+dans l'ordre, dans le même processus. Une suite peut donc garder un port fixe
+ou un fichier fixe, à condition qu'aucune autre suite n'emploie le même.
+
+- `CHECK_JOBS=<n>` fixe le nombre de processus simultanés. Par défaut : deux
+  fois le nombre de cœurs, et au moins 4, car la suite attend plus qu'elle ne
+  calcule.
+- Les lots sont équilibrés sur les durées du passage précédent, gardées dans
+  `media/build/debug/tests/run/timings.json`.
+- Les journaux du mcu de chaque lot sont dans
+  `media/build/debug/tests/run/batch-NNN.log`. La sortie complète d'un lot en
+  échec est affichée à la fin.
+
+Un test qui suppose une machine au repos (une durée murale, une attente
+courte) échoue en parallèle. La borne d'un tel test se calcule sur le temps
+mesuré, ou se place loin du défaut qu'il cherche.
 
 Filtrer une suite ou un test précis :
 
@@ -24,8 +47,9 @@ Filtrer une suite ou un test précis :
 ./tests/runtests --gtest_filter='WebSocketEcho.HandshakeAndTextEcho'
 ```
 
-Les `Log()`/`Error()`/`Debug()` du mcu ne sortent pas dans le terminal : ils
-vont dans `tests/test.log`, écrasé à chaque lancement. `GTEST_MCU_LOG` change
+Les `Log()`/`Error()`/`Debug()` du mcu ne sortent pas dans le terminal. Avec
+`./tests/runtests` ou `make check-serial`, ils vont dans `tests/test.log`,
+écrasé à chaque lancement. `GTEST_MCU_LOG` change
 le chemin ; `GTEST_MCU_LOG=-` les remet sur stdout, mêlés au rapport gtest.
 
 Tracer les `Debug()` du mcu pendant les tests (silencieux par défaut) :

@@ -391,8 +391,15 @@ garde-fou au correctif.
 Chaque étape est un jeu de changements autonome, testable seul. L'ordre suit
 le rapport gain/risque.
 
-1. **Compilation par objet** (§2.1), les deux Makefiles. Aucun test touché.
-   Gain : 2 min 51 s → quelques secondes par itération.
+1. **Compilation par objet** (§2.1). **Fait pour le mcu** : un fichier de
+   test modifié se recompile en 13 s, au lieu de 2 min 51 s. Reste
+   libmedikit, un sous-module : son Makefile se change dans son propre dépôt.
+   **Exécution parallèle** : `make check` répartit les suites entre plusieurs
+   processus (`mcu/tests/run_parallel.py`), sans jamais couper une suite.
+   Mesuré sur une machine à 2 cœurs : 220 s en séquentiel, 66 à 75 s avec
+   4 processus. Elle a révélé quatre tests qui supposaient une machine au
+   repos ; leurs bornes sont corrigées (`RtmpCacheRace`, `RtpRenegotiation`,
+   `VideoEncoderInline`, `SpeechClient`).
 2. **Ordre DTLS** dans deux fixtures (§2.2). −9 s.
 3. **Attentes courtes sans changement de sens** : `kDenyTimeoutMs`, `Drain`,
    sommeils « pour laisser démarrer » ramenés à 3-5 ticks du mécanisme, images
