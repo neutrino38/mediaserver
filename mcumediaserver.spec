@@ -28,13 +28,14 @@ Mediaserver controlled by sailfin applications
 # speech-server: its own package, so that it installs without the mediaserver
 # on a dedicated machine. It owns /etc/mediaserver too, which RPM allows.
 %package -n mediaserver-speech
-Summary:   [IVeS] speech-server : ASR, TTS et correction de texte par Mistral AI
+Summary:   [IVeS] speech-server : ASR, TTS, correction et prediction de texte par Mistral AI
 Requires:  ffmpeg-libs, libcurl, openssl-libs >= 3.0, xmlrpc-c
 %{?systemd_requires}
 
 %description -n mediaserver-speech
-speech-server rend trois services en flux WebSocket, calcules par Mistral AI :
-reconnaissance vocale (asr), synthese vocale (tts) et correction de texte (comp).
+speech-server rend quatre services en flux WebSocket, calcules par Mistral AI :
+reconnaissance vocale (asr), synthese vocale (tts), correction de texte (comp)
+et prediction de texte (pred).
 Le service n'est pas active a l'installation : poser d'abord la cle Mistral.
 %clean
 echo "############################# Clean"

@@ -1,5 +1,5 @@
 [Unit]
-Description=IVeS speech-server (ASR, TTS and text correction by Mistral AI)
+Description=IVeS speech-server (ASR, TTS, text correction and prediction by Mistral AI)
 Documentation=http://www.ives.fr
 After=network-online.target
 Wants=network-online.target
