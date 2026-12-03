@@ -462,7 +462,15 @@ $(TESTBIN): $(OBJS) $(SPEECHOBJS) $(TESTOBJS) $(MEDKITLIB) | $(BUILD)
 tests: $(TESTBIN)
 
 # tests/test_speech_server.cpp runs the speech-server binary.
+# `check` runs the suites in parallel processes (tests/run_parallel.py), never
+# splitting a suite; CHECK_JOBS sets how many at a time (default: twice the
+# cores, at least 4: the suite mostly waits). The mcu logs go to
+# $(TESTBUILD)/run/batch-*.log. `check-serial` runs one process, as before.
+CHECK_JOBS ?= $(shell n=`nproc`; if [ $$n -gt 2 ]; then echo `expr $$n \* 2`; else echo 4; fi)
 check: $(TESTBIN) $(BIN)/speech-server
+	python3 tests/run_parallel.py $(TESTBIN) $(TESTBUILD)/run --jobs $(CHECK_JOBS)
+
+check-serial: $(TESTBIN) $(BIN)/speech-server
 	./$(TESTBIN)
 
 # Suite IPv6 (tag :ipv6, cf. tests/test_ipv6.cpp).
@@ -496,7 +504,7 @@ check-speech-comp: $(TESTBIN)
 check-speech-pred: $(TESTBIN)
 	./$(TESTBIN) --gtest_filter='DISABLED_SpeechPredReference*' --gtest_also_run_disabled_tests
 
-.PHONY: tests check check-ipv6 check-speech-comp check-speech-pred check-ratecontrol check-senderbwe check-transcoder
+.PHONY: tests check check-serial check-ipv6 check-speech-comp check-speech-pred check-ratecontrol check-senderbwe check-transcoder
 
 ############################################
 # Dependances generees automatiquement (headers -> objets)
