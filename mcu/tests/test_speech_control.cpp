@@ -117,7 +117,9 @@ TEST_F(SpeechControl, InvalidRequestsAreRefused)
 
 	EXPECT_EQ(400, Token(R"({"function": "tts", "ttl": 3601})").status);
 	EXPECT_EQ(400, Token(R"({"function": "tts", "ttl": 0})").status);
-	EXPECT_EQ(400, Token(R"({"function": "stt"})").status);
+	const speechtest::HttpResponse unknown = Token(R"({"function": "stt"})");
+	EXPECT_EQ(400, unknown.status);
+	EXPECT_NE(std::string::npos, unknown.body.find("asr, tts, comp or pred")) << unknown.body;
 	EXPECT_EQ(400, Token(R"({"ttl": 60})").status);
 	EXPECT_EQ(400, Token(R"({"function": "tts", "account": "a b"})").status);
 	EXPECT_EQ(400, Token(R"({"function": "tts", "account": ")" + std::string(65, 'a') + R"("})").status);
