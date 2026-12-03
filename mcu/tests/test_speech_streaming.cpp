@@ -1,6 +1,5 @@
 /**
- * test_speech_streaming.cpp — the speech-server streaming port (SPEC §7.1,
- * §7.2, §14.1): every code before the 101, the session bounds, the close codes,
+ * test_speech_streaming.cpp — the speech-server streaming port: every code before the 101, the session bounds, the close codes,
  * dual stack, and a configuration swapped under open sessions.
  */
 #include <gtest/gtest.h>

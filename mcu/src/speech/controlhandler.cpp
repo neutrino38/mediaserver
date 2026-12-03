@@ -97,7 +97,7 @@ int ControlHandler::CreateToken(TSession* ses, const IPAddress& peer)
 	SpeechFunction function;
 	if (!request.contains("function") || !request["function"].is_string()
 	    || !ParseSpeechFunction(request["function"].get<std::string>(), function))
-		return SendProblem(ses, 400, "function must be asr, tts or comp");
+		return SendProblem(ses, 400, "function must be asr, tts, comp or pred");
 
 	int ttl = 3600;
 	if (request.contains("ttl"))

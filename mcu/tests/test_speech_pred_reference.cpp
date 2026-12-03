@@ -1,6 +1,6 @@
 /**
  * test_speech_pred_reference.cpp — the pred prompt against the real Mistral,
- * on the probe dialogs (docs/conception/TEXT-PREDICTION/SPEC.md §10.2). Out of
+ * on the probe dialogs. Out of
  * `make check`: it needs the network and a key. Run it by hand before any
  * change of prompt or model:
  *
@@ -25,7 +25,7 @@ namespace
 {
 
 // Share of the messages whose first word is suggested, in percent. The runs
-// that fixed it gave 59 to 65 % (TEXT-PREDICTION SPEC §10.2).
+// that fixed it gave 59 to 65 %.
 constexpr int Threshold = 50;
 
 // The first word, without case nor the punctuation that ends it.

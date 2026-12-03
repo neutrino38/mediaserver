@@ -1,5 +1,5 @@
 /**
- * test_speech_comp.cpp — comp (SPEC §7.5, §14.4): the reading of the model's
+ * test_speech_comp.cpp — comp: the reading of the model's
  * answer, and the check/checked exchange against a local fake of the Mistral
  * chat. No network.
  */

@@ -12,7 +12,7 @@
 #include "speech/speechsession.h"
 
 /**
- * tts (SPEC §7.3): T.140 text in, one Voxtral TTS request per phrase, PCM
+ * tts: T.140 text in, one Voxtral TTS request per phrase, PCM
  * S16LE 16 kHz out, framed by `say` and `done`.
  *
  * One request at a time, so that phrases are spoken in order. The request

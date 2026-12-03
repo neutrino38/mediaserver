@@ -1,9 +1,7 @@
-# Rejeux Mistral du lot 0
+# Rejeux Mistral
 
 Ces fichiers sont les réponses brutes de Mistral AI, enregistrées le
-2026-10-13 par la sonde du lot 0. La SPEC les décrit au §4.2
-(`docs/conception/SPEECH-SERVER/SPEC.md`). Ils font foi pour le faux Mistral
-des tests des lots 2 à 4.
+2026-10-13 par une sonde. Ils font foi pour le faux Mistral des tests.
 
 Anonymisation : les `request_id` sont remplacés par des zéros. Aucune clé
 n'y figure. Les `id` de `voices_all.json` sont ceux des voix publiques de

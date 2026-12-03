@@ -352,9 +352,9 @@ Maintainer: IVeS <support@ives.fr>
 Homepage: http://www.ives.fr
 Installed-Size: $INSTALLEDSIZE
 Depends: adduser, $DEPENDS
-Description: IVeS speech-server (ASR, TTS et correction de texte par Mistral AI)
- Trois services en flux WebSocket, calcules par Mistral AI : reconnaissance
- vocale, synthese vocale et correction de texte.
+Description: IVeS speech-server (ASR, TTS, correction et prediction de texte par Mistral AI)
+ Quatre services en flux WebSocket, calcules par Mistral AI : reconnaissance
+ vocale, synthese vocale, correction et prediction de texte.
 EOF
 
 	# speech-server.toml n'y est pas : voir deb_config_noreplace_sh.

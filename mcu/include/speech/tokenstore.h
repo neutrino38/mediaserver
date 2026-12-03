@@ -9,7 +9,7 @@
 #include "speech/speechfunction.h"
 
 /**
- * Streaming tokens (SPEC §6.2): opaque, single use, one function each, kept in
+ * Streaming tokens: opaque, single use, one function each, kept in
  * memory only. Thread-safe.
  */
 class TokenStore

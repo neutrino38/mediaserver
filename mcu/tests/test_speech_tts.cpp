@@ -1,5 +1,5 @@
 /**
- * test_speech_tts.cpp — tts (SPEC §7.3, §14.3) against a local fake of
+ * test_speech_tts.cpp — tts against a local fake of
  * Voxtral TTS. No network.
  */
 #include <gtest/gtest.h>

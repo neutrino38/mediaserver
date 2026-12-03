@@ -5,7 +5,7 @@
 #include <string>
 
 /**
- * One chat completion asking for a JSON object (SPEC §4.2, COMP): POST
+ * One chat completion asking for a JSON object (comp): POST
  * /v1/chat/completions, not streamed. Blocking: it runs in the TaskPool.
  */
 class MistralChat

@@ -1,5 +1,5 @@
 /**
- * test_speech_asr.cpp — asr (SPEC §7.4, §14.2) against a local fake of Voxtral
+ * test_speech_asr.cpp — asr against a local fake of Voxtral
  * Realtime replaying the lot 0 recording. No network.
  */
 #include <gtest/gtest.h>

@@ -15,9 +15,9 @@ dans un paquet à part, `mediaserver-speech`, qui ne dépend pas du
 mediaserver : il s'installe sur la même machine ou sur une machine dédiée.
 
 Ce document s'adresse à l'exploitant et au développeur d'application
-cliente. La conception et ses choix sont dans
-[la SPEC](conception/SPEECH-SERVER/SPEC.md) ; la construction depuis les
-sources, dans le [README](../README.md).
+cliente. Le choix de Mistral est expliqué dans
+[l'ADR 005](architecture/adr-005-speech-server-mistral-en-ligne.md) ; la
+construction depuis les sources, dans le [README](../README.md).
 
 Sommaire :
 
@@ -61,7 +61,8 @@ Sommaire :
   `/status/general` montre l'échec.
 
 Systèmes pris en charge : AlmaLinux 9 (paquet RPM), Debian et Ubuntu
-(paquet .deb, systemd 247 ou plus).
+(paquet .deb, systemd 247 ou plus). L'installation .deb n'a pas encore été
+vérifiée sur une machine réelle.
 
 ## 2. Installer
 
@@ -299,6 +300,10 @@ mediaserver.
 | `lang` | code de langue court (`fr`, `en`) | la langue de la voix ; la première voix d'une langue est celle par défaut |
 | `voice_id` | identifiant Mistral | la voix chez Mistral. N'est jamais demandé par un client |
 
+L'alias d'une voix clonée ne porte jamais le nom de la personne. Si elle
+retire son accord : supprimer la voix dans le compte Mistral, retirer son
+bloc, puis `reload`. Un client qui la demande reçoit alors 400.
+
 Sans aucune voix, les flux `tts` reçoivent 503. L'exemple livré utilise
 `en_paul_neutral`, une voix anglaise de Mistral qui prononce le français, en
 attendant la voix française d'IVèS.
@@ -314,6 +319,9 @@ attendant la voix française d'IVèS.
 | `asr.vad`, `asr.silence_ms` | `false`, `1500` | — | réservés : acceptés, sans effet dans cette version |
 | `comp.model` | `mistral-small-latest` | modèle Mistral | modèle de correction |
 | `pred.model` | `mistral-small-latest` | modèle Mistral | modèle de prédiction |
+
+Pour `comp` et `pred`, ne pas utiliser `ministral-8b` : il ne suit pas la
+consigne.
 
 Un flux garde le modèle en vigueur à son ouverture.
 
@@ -384,6 +392,10 @@ cause.
 sessions Mistral, en moins de 15 s. systemd redémarre le service s'il
 s'arrête sur une autre erreur (port déjà pris, plantage).
 
+L'unité interdit les core dumps, parce que la clé Mistral est en mémoire.
+Elle rend aussi `/home` illisible : `streaming.cert` et `streaming.key`
+doivent être ailleurs.
+
 ## 6. Réseau et pare-feu
 
 | Flux | Port | Protocole | Qui |
@@ -417,6 +429,9 @@ account = "clinique-nord"
 - `streaming_url` en `wss://` vérifie le certificat contre le magasin du
   système, plus `[websocket.client] ca` si l'autorité est interne ;
 - `account` est facultatif : il ventile les compteurs `usage` par compte.
+
+Sans speech-server, le mediaserver sert les appels normalement : seule la
+parole est refusée.
 
 Après la modification, vérifier le fichier, puis redémarrer le mediaserver :
 
@@ -471,9 +486,14 @@ Réponse **201** :
 | Code | Cause |
 |---|---|
 | 201 | jeton créé |
-| 400 | corps ou champ invalide (`ttl` hors bornes, `account` mal formé, fonction inconnue) |
+| 400 | corps vide ou invalide, JSON invalide, champ inconnu, `ttl` hors bornes, `account` mal formé, fonction inconnue |
 | 403 | adresse non autorisée |
-| 415 | corps qui n'est pas du JSON |
+| 404 | route inconnue |
+| 405 | méthode autre que `POST` |
+| 413 | corps de plus de 4096 octets |
+| 415 | `Content-Type` autre que `application/json` |
+
+Une erreur a pour corps `{"error": "<raison>"}`.
 
 Le jeton est consommé à l'ouverture du flux : une seconde ouverture avec le
 même jeton reçoit 403. Les jetons vivent en mémoire : un redémarrage du
@@ -524,6 +544,12 @@ Réponse HTTP avant l'ouverture :
 | 503 | fonction non servie, ou `tts` sans voix configurée |
 | 500 | erreur interne |
 
+La raison d'un 400 n'est pas envoyée au client : elle est dans le journal,
+sur une ligne `-StreamingHandler: 400`.
+
+Le serveur ne vérifie pas l'en-tête `Origin` : seul le jeton protège
+l'ouverture.
+
 Le jeton n'est consommé que si tout le reste est accepté : un client
 refusé en 400, 429 ou 503 garde son jeton et peut réessayer.
 
@@ -543,12 +569,16 @@ reçoit un message `error` fatal suivi de la fermeture 1013.
   « unexpected message », « unexpected binary frame ») donne une erreur non
   fatale.
 - **Durées** : un flux sans message du client pendant `limits.idle_secs` est
-  fermé ; un flux dure au plus `limits.max_session_secs`.
+  fermé ; un flux dure au plus `limits.max_session_secs`. Le client reçoit
+  alors une erreur fatale `idle` ou `max duration`, puis la fermeture 1000.
+- **Taille** : un message de plus de 64 Kio ferme le flux (erreur fatale
+  `message too big`, puis 1009).
 - **Codes de fermeture** :
 
 | Code | Sens | Que faire |
 |---|---|---|
-| 1000 | fin normale (à l'initiative du client, ou après `done` en `asr`) | — |
+| 1000 | fin normale (à l'initiative du client, après `done` en `asr`, ou borne de durée atteinte) | — |
+| 1009 | message trop gros | découper les messages |
 | 1001 | arrêt du serveur | rouvrir plus tard, avec un nouveau jeton |
 | 1011 | erreur interne du serveur | consulter le journal |
 | 1013 | Mistral indisponible ou fermé en cours de flux | rouvrir avec un **nouveau** jeton ; en `asr`, le texte de l'intervalle est perdu |
@@ -649,6 +679,12 @@ Erreurs fatales propres, suivies de 1013 :
 
 `comp` est sans état : chaque demande est indépendante.
 
+Message `ready` :
+
+```json
+{ "type": "ready", "function": "comp", "rate": 16000, "lang": "fr" }
+```
+
 **Le client envoie** un morceau de texte (en général les derniers mots
 terminés) et, en lecture seule, la fin du texte qui précède :
 
@@ -678,15 +714,25 @@ terminés) et, en lecture seule, la fin du texte qui précède :
 
 Le serveur ne garde que des corrections de mots (orthographe, accord,
 apostrophe) ; toute reformulation proposée par le modèle est écartée.
+Exemple : « Jai » → « J'ai » est gardé, « Pouvez » → « Pouvez-vous » est
+écarté.
 
 Une demande est traitée à la fois ; une seconde attend ; une troisième
 remplace celle qui attend, qui reçoit
 `{"type":"error","id":…,"reason":"superseded","fatal":false}`.
 
-Erreurs non fatales, avec l'`id` de la demande : `backend unavailable`
-(Mistral en échec ou réponse inexploitable), `superseded`, `text and
-context must be strings`, texte trop long. Sur une erreur, le client peut
-utiliser son texte tel quel.
+Erreurs non fatales, avec l'`id` de la demande quand il est lisible :
+
+| `reason` | Sens |
+|---|---|
+| `check needs an id, number or string` | `id` absent ou mal typé |
+| `text and context must be strings` | `text` absent, ou un champ mal typé |
+| `too long` | plus de 500 caractères |
+| `superseded` | demande remplacée par une plus récente |
+| `backend unavailable` | Mistral en échec |
+| `unreadable answer` | réponse du modèle inexploitable |
+
+Sur une erreur, le client peut utiliser son texte tel quel.
 
 Usage recommandé côté client : envoyer `check` après 3 mots terminés, une
 ponctuation ou 0,8 s sans frappe (jamais le mot en cours) ; sans
@@ -702,8 +748,14 @@ elle est sans état : chaque demande est indépendante.
 (`limits.max_sessions.pred` vaut `0`). Une fois activée, chaque demande
 envoie chez Mistral AI le texte en cours de frappe et les dernières paroles
 de l'interlocuteur. Elle coûte environ 600 tokens, et un message tapé
-demande environ trois demandes. L'application doit en informer
-l'utilisateur.
+demande environ trois demandes. La réponse arrive en 0,8 s en médiane,
+1,5 s au 95ᵉ centile. L'application doit en informer l'utilisateur.
+
+Message `ready` :
+
+```json
+{ "type": "ready", "function": "pred", "rate": 16000, "lang": "fr" }
+```
 
 **Le client envoie** le texte en cours, jusqu'au curseur, et les derniers
 tours du dialogue :
@@ -774,7 +826,10 @@ Usage recommandé côté client :
 - laisser l'utilisateur accepter le début d'une suggestion, mot par mot :
   la suggestion entière est rarement juste ;
 - ignorer une réponse dont l'`id` n'est pas celui de la dernière demande,
-  ou qui arrive après une nouvelle frappe ;
+  ou qui arrive après une nouvelle frappe. Une demande remplacée n'est pas
+  annulée chez Mistral : ses tokens sont facturés ;
+- ne jamais valider une suggestion sans l'utilisateur : le modèle invente
+  parfois un fait personnel (un numéro de dossier, une date) ;
 - traiter un texte accepté comme un texte tapé : il passe par `comp` comme
   le reste.
 
@@ -824,8 +879,9 @@ curl -s 'http://127.0.0.1:9200/status/general?format=text'  # lecture humaine
 | `tokens` | `live` (valides, pas encore utilisés), `issued`, `consumed`, `expiredUnused` |
 | `usage` | depuis le démarrage : `asrAudioSecs` (secondes d'audio transcrites), `ttsChars` (caractères synthétisés), `compTokens` (tokens de correction), `predTokens` (tokens de prédiction), puis le même détail par compte dans `usage.byAccount` |
 
-Les unités de `usage` sont celles de la facturation Mistral : le coût
-s'en déduit directement. Les compteurs repartent de zéro à chaque
+Les unités de `usage` sont celles de la facturation Mistral. Deux écarts :
+Mistral arrondit `asr` à la seconde entière par session, et `ttsChars`
+compte aussi les phrases arrêtées par `stop` ou refusées. Les compteurs repartent de zéro à chaque
 redémarrage ; pour un suivi dans la durée, relever `/status/general`
 périodiquement.
 
@@ -855,6 +911,7 @@ périodiquement.
 | Le service ne démarre pas, « holds an IPv6 entry » | entrée IPv6 dans `control.allow` | le port de contrôle est IPv4 seulement : retirer l'entrée |
 | `reload` sans effet | clé à redémarrage (ports, TLS, `mistral.*`) | lire le journal ; `restart` |
 | 403 sur le port de contrôle | adresse hors `control.allow` (derrière un relais : l'adresse du relais) | ajouter l'adresse, puis `reload` |
+| 400 à l'ouverture d'un flux | paramètre refusé | la raison est dans le journal, ligne `-StreamingHandler: 400` |
 | 403 à l'ouverture d'un flux | jeton expiré, déjà utilisé, ou d'une autre fonction | un jeton par flux, de la bonne fonction |
 | 429 à l'ouverture d'un flux | `limits.max_sessions` atteint | augmenter la borne, puis `reload` |
 | 503 sur `tts` | aucun bloc `[[voices]]` | déclarer une voix, puis `reload` |
