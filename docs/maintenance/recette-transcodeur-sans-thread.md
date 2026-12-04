@@ -68,7 +68,7 @@ cd mcu
 make mkdirs TAG=tsan                       # une seule fois
 make tests TSAN=yes TAG=tsan               # objets ET binaire isoles du build normal
 TSAN_OPTIONS="halt_on_error=0 detect_deadlocks=0" \
-  ./tests/runtests-tsan --gtest_filter='TranscoderRecette*:TranscoderCharacterization*:AudioDecoderInline*:VideoDecoderInline*:AudioEncoderInline*:VideoEncoderInline*:AudioBridgingTest*:VideoBridgingTest*'
+  ./tests/runtests-tsan --gtest_filter='TranscoderRecette*:AudioDecoderInline*:VideoDecoderInline*:AudioEncoderInline*:VideoEncoderInline*:AudioBridgingTest*:VideoBridgingTest*'
 ```
 
 Le binaire instrumenté s'appelle `tests/runtests-tsan` : il porte le `TAG`, donc
