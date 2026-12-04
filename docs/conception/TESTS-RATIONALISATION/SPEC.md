@@ -381,6 +381,7 @@ Décision du mainteneur (2026-09-12) : corriger. État :
 | `libmedikit/red.cpp` | `skip` en `WORD` débordable ; `headers` non vidé sur longueur mensongère | corrigé ; `Red.TailleRedondanceMensongere` asserte `GetRedundantCount()==0` |
 | `stunclient.cpp` | un littéral IPv6 finissait en « sans adresse IPv4 » | corrigé ; refus explicite « IPv6 non pris en charge », testé sur `[2001:db8::1]:3478` et `::1` |
 | `worker.h` | commentaire « aucun site converti » | réécrit |
+| `libmedikit/medkit/tools.h` `isZeroTime` | `!(tv_sec & tv_usec)` : une heure dont les deux champs n'ont aucun bit commun passait pour zéro. Le repli de renégociation se refermait au hasard (5 échecs sur 500 de `RtpRenegotiation`), le RTT RTCP n'était parfois pas calculé | corrigé ; test `Tools.IsZeroTimeNeConfondPasDesChampsSansBitCommun` |
 
 Le §2.2 (ordre DTLS dans les fixtures) n'est plus nécessaire : la production
 absorbe l'ordre inverse. Les fixtures restent telles quelles et servent de
@@ -400,15 +401,38 @@ le rapport gain/risque.
    4 processus. Elle a révélé quatre tests qui supposaient une machine au
    repos ; leurs bornes sont corrigées (`RtmpCacheRace`, `RtpRenegotiation`,
    `VideoEncoderInline`, `SpeechClient`).
-2. **Ordre DTLS** dans deux fixtures (§2.2). −9 s.
-3. **Attentes courtes sans changement de sens** : `kDenyTimeoutMs`, `Drain`,
-   sommeils « pour laisser démarrer » ramenés à 3-5 ticks du mécanisme, images
-   par phase dans la recette, toile CIF, `SetInitialDelay` dans `Mp4Prologue`,
-   attentes inutiles retirées (`RpsiWiring`, `StartRunsAndStopJoins`). −15 s
-   environ.
-4. **Témoin ordonné** sur les huit attentes négatives RTP (§2.5). −4 s.
-5. **Suppressions strictes et tautologies**, famille par famille, un commit par
-   fichier pour garder le `blame`.
+2. **Ordre DTLS** dans deux fixtures (§2.2). **Sans objet** : la production
+   rejoue le ClientHello arrivé trop tôt (§5), les fixtures restent telles
+   quelles et servent de garde-fou.
+3. **Attentes courtes sans changement de sens**. **Fait**, sauf
+   `Mp4Prologue`, qui vit dans libmedikit. La recette vidéo nourrit des images
+   jusqu'à voir la sortie attendue (SSRC neuf, codec neuf) : 9 s → 3,6 s.
+   `EveryCompositionTypeComposes` compose sur une toile CIF : 1,1 s → 0,2 s.
+   `StartRunsAndStopJoins` ne dort plus. Les sommeils de 100 à 150 ms des
+   primitives bloquantes (`UsePrimitive`, `RtpSessionSet`, `WaitPrimitive`)
+   restent : ce sont de vraies attentes négatives, sans mécanisme cadencé.
+4. **Témoin ordonné** (§2.5). **Fait.** `RtpRenegotiation`,
+   `RTPEndpointCodec` et `RpsiWiring` ont un témoin exact : un paquet accepté
+   derrière le paquet observé, ou le paquet vide de `SendEmptyPacket`, sur le
+   même socket. `RtpLatching` observe la cible d'envoi, qui ne renvoie rien à
+   la sonde : le test prouve que le paquet du pair est traité
+   (`GetStatistics`), puis émet une seule fois. Chaque témoin a été vérifié par
+   mutation. Les cinq suites passent de ~10 s à 2 s.
+5. **Suppressions strictes et tautologies**, un commit par fichier. **Fait**,
+   avec trois écarts à §4 constatés en relisant le code :
+   - `test_transcoder_characterization.cpp` n'était pas un doublon strict :
+     un SSRC par run, le pas d'horodatage constant et les fins d'image
+     marquées n'étaient vérifiés nulle part ailleurs. Ces assertions sont
+     passées dans `AudioEncoderInline` et `VideoEncoderInline` avant la
+     suppression.
+   - `McuConferenceExpiry` garde quatre tests, pas trois :
+     `InFlightReferenceSurvivesExpiry` passe aussi par
+     `MCU::DeleteQueueOwners`.
+   - Les primitives d'attente n'ont pas de doublon strict : `Wait` est
+     attendu par `WaitSignal`, `WaitQueue` par `WaitUntil` ; le destructeur
+     de `WaitQueue` lui est propre. Rien n'est supprimé.
+   - Data channel : le test UTF-8 de `TextStreamDataChannel` reste, il couvre
+     la conversion `wstring` ↔ UTF-8 du mixeur.
 6. **Tables de cas** : amortisseur de débit (§3.1) d'abord, avec les six cas
    manquants ajoutés ; puis détecteur (§3.2), RTCP, en-tête RTP, VP8.
 7. **Crochets de production** (§2.3, §2.4) : horloge injectable JSR-309, grâce
