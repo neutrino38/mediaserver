@@ -160,7 +160,9 @@ TEST(WebSocketEcho, HandshakeAndTextEcho)
 	std::string response = ReadHttpResponse(fd);
 	ASSERT_NE(response.find("101"), std::string::npos)
 		<< "Réponse serveur inattendue : " << response;
-	EXPECT_NE(response.find("Sec-WebSocket-Accept"), std::string::npos);
+	//Valeur de référence de la RFC 6455 §1.3 pour la clé ci-dessus.
+	EXPECT_NE(response.find("Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo="), std::string::npos)
+		<< "Sec-WebSocket-Accept faux : " << response;
 
 	//--- Échange d'une trame texte -------------------------------------------
 	const std::string payload = "hello websocket";

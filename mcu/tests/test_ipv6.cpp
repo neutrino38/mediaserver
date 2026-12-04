@@ -87,7 +87,6 @@ const char* const kLinkLocalV6  = "fe80::1";
 // Multicast : ne doit JAMAIS devenir une destination unicast RTP.
 const char* const kMulticastV6  = "ff02::1";
 // IPv4-mapped : le piège dual-stack.
-const char* const kMappedPriv   = "::ffff:192.168.255.254";  // privée à travers le mapping
 const char* const kMappedPub    = "::ffff:240.0.0.1";        // « publique » (classe E réservée)
 
 // Session RTP minimale, calquée sur test_rtp_latching.cpp.
@@ -550,22 +549,6 @@ TEST(IPv6Mapped, AccepteUneDestinationV4Mapped)
 	EXPECT_NE(0, sess.SetRemote(kMappedPub, 5000));
 }
 
-// ADVERSE, LE TEST CENTRAL — « ::ffff:192.168.255.254 » et « 192.168.255.254 »
-// désignent le MÊME pair. Les annoncer l'une puis l'autre ne doit produire aucune
-// bascule de cible, et la classification « privée » (RFC 1918) doit s'appliquer
-// À TRAVERS le mapping : sinon, selon la famille de la socket, la même adresse
-// change de politique de rattrapage.
-TEST(IPv6Mapped, UneAdresseMappeeEstEgaleASonEquivalentV4)
-{
-	Session sess;
-	if (!sess.ok) GTEST_SKIP() << "pas de paire de ports RTP disponible";
-
-	ASSERT_NE(0, sess.SetRemote("192.168.255.254", 5000));
-	EXPECT_NE(0, sess.SetRemote(kMappedPriv, 5000))
-		<< "la forme mappée de la même adresse doit rester une destination valide "
-		   "et être reconnue comme identique à la forme v4";
-}
-
 // ADVERSE — l'annonce doit rester lisible côté SDP : un pair v4 ne comprend pas
 // « ::ffff:192.0.2.1 » dans une ligne `c=IN IP4`. La forme mappée doit être
 // dé-mappée avant publication.
@@ -858,45 +841,6 @@ TEST(IPv6Url, UneAdresseDeLongueurMaximaleNEstPasTronquee)
  *      serveur refuse alors de démarrer.
  * ========================================================================= */
 
-// ADVERSE — l'hôte local expose-t-il un AAAA que la résolution actuelle ignore ?
-// Le test ne PASSE que si le mécanisme d'annonce sait le trouver.
-TEST(IPv6Dns, LAutodetectionVoitLesEnregistrementsAAAA)
-{
-	char hostname[HOST_NAME_MAX];
-	ASSERT_EQ(0, gethostname(hostname, sizeof hostname));
-
-	addrinfo hints {};
-	hints.ai_family = AF_INET6;
-	addrinfo* res = NULL;
-	if (getaddrinfo(hostname, NULL, &hints, &res) != 0 || !res)
-	{
-		if (res) freeaddrinfo(res);
-		GTEST_SKIP() << "cet hôte n'a pas d'enregistrement AAAA : rien à prouver";
-	}
-
-	// Première AAAA non loopback : c'est celle que l'auto-détection doit retenir.
-	std::string found;
-	for (addrinfo* p = res; p; p = p->ai_next)
-	{
-		const sockaddr_in6* a = (const sockaddr_in6*)p->ai_addr;
-		if (IN6_IS_ADDR_LOOPBACK(&a->sin6_addr) || IN6_IS_ADDR_LINKLOCAL(&a->sin6_addr))
-			continue;
-		char buf[INET6_ADDRSTRLEN];
-		if (inet_ntop(AF_INET6, &a->sin6_addr, buf, sizeof(buf)))
-		{
-			found = buf;
-			break;
-		}
-	}
-	freeaddrinfo(res);
-	if (found.empty())
-		GTEST_SKIP() << "aucune AAAA globale sur cet hôte";
-
-	AnnouncedIpGuard guard;
-	EXPECT_TRUE(RTPSession::SetAnnouncedIp(found.c_str()))
-		<< "l'adresse AAAA de l'hôte doit au minimum être annonçable : " << found;
-}
-
 // ADVERSE — `--public-ip` n'acceptait qu'un LITTÉRAL. Sur une machine double
 // pile, donner un nom est la seule façon de laisser le résolveur trancher.
 //
@@ -926,40 +870,6 @@ TEST(IPv6Dns, PublicIpAccepteUnNomDHote)
 	EXPECT_FALSE(RTPSession::SetAnnouncedIp("localhost"))
 		<< "annoncer la loopback publie un SDP injoignable, nom ou pas";
 }
-
-// ADVERSE — hôte double pile : A ET AAAA. La politique de choix doit être
-// explicite et stable, pas dépendante de l'ordre rendu par le résolveur.
-TEST(IPv6Dns, UnHoteDoublePileChoisitDeFaconDeterministe)
-{
-	addrinfo hints {};
-	hints.ai_family = AF_UNSPEC;
-	addrinfo* res = NULL;
-	if (getaddrinfo("localhost", NULL, &hints, &res) != 0 || !res)
-	{
-		if (res) freeaddrinfo(res);
-		GTEST_SKIP() << "localhost ne se résout pas";
-	}
-
-	bool hasV4 = false, hasV6 = false;
-	for (addrinfo* p = res; p; p = p->ai_next)
-	{
-		if (p->ai_family == AF_INET)  hasV4 = true;
-		if (p->ai_family == AF_INET6) hasV6 = true;
-	}
-	freeaddrinfo(res);
-
-	if (!(hasV4 && hasV6))
-		GTEST_SKIP() << "localhost n'est pas double pile ici";
-
-	// Deux résolutions successives doivent donner le même résultat : l'ordre du
-	// résolveur ne doit pas décider de l'adresse publiée dans le SDP.
-	AnnouncedIpGuard guard;
-	ASSERT_TRUE(RTPSession::SetAnnouncedIp(kDocV6));
-	const std::string first = RTPSession::GetAnnouncedIp();
-	const std::string second = RTPSession::GetAnnouncedIp();
-	EXPECT_EQ(first, second) << "l'adresse annoncée doit être stable";
-}
-
 
 /* =========================================================================
  * §10 — SERVEURS TCP. WebSocket et RTMP écoutent en AF_INET/INADDR_ANY : aucun

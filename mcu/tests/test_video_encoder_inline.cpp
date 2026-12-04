@@ -43,6 +43,9 @@ public:
 		std::lock_guard<std::mutex> lock(mutex);
 		count++;
 		codecs.insert(packet.GetCodec());
+		ssrcs.insert(packet.GetSSRC());
+		if (packet.GetMark())
+			marked++;
 	}
 
 	void onResetStream() override {}
@@ -61,10 +64,24 @@ public:
 		return codecs;
 	}
 
+	std::set<DWORD> Ssrcs()
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		return ssrcs;
+	}
+
+	int Marked()
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		return marked;
+	}
+
 private:
 	std::mutex	mutex;
 	int		count = 0;
+	int		marked = 0;
 	std::set<int>	codecs;
+	std::set<DWORD>	ssrcs;
 };
 
 // Source VP8 de synthèse : un vrai flux, paquetisé comme le fait
@@ -267,6 +284,13 @@ TEST(VideoEncoderInline, LImageEstEncodeeAuRetourDeMultiplex)
 	std::set<int> codecs = sink.Codecs();
 	ASSERT_EQ((size_t)1, codecs.size());
 	EXPECT_EQ((int)VideoCodec::H264, *codecs.begin());
+	EXPECT_EQ((size_t)1, sink.Ssrcs().size()) << "un seul run d'encodage : un seul SSRC";
+
+	// Une image se termine par un paquet marqué : la sortie reste une
+	// paquetisation d'images, pas un flot.
+	for (int waited = 0; waited < 2000 && sink.Marked() == 0; waited += 25)
+		std::this_thread::sleep_for(Ms(25));
+	EXPECT_GT(sink.Marked(), 0) << "aucune fin d'image marquee";
 
 	transcoder.Dettach();
 	transcoder.RemoveListener(&sink);
