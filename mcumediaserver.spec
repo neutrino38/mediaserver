@@ -2,7 +2,7 @@ Name:      %name
 Version:   %version
 #Ne pas enlever le .ives a la fin de la release !
 #Cela est utilise par les scripts de recherche de package.
-Release:   1.ives%{?dist}
+Release:   2.ives%{?dist}
 Summary:   [IVeS] librairies partag꦳ pour asterisk de Fontventa.
 Vendor:    IVeS / Fontventa
 Group:     Applications/Internet
@@ -175,6 +175,12 @@ fi
 %license %{_defaultlicensedir}/mediaserver-speech-%{version}/LICENSE.md
 
 %changelog
+* Fri Dec 04 2026 Emmanuel BUU <emmanuel.buu@ives.fr>
+- version 1.20.0, release 2
+- mediaserver : controle periodique des adresses publiques par STUN, depuis
+  une vraie session RTP ([network] stun_check_secs, 0 = desactive par
+  defaut). Resultat dans /status/general, network.publicConnectivity
+
 * Thu Dec 03 2026 Emmanuel BUU <emmanuel.buu@ives.fr>
 - version 1.20.0
 - mediaserver : tous les reglages dans /etc/mediaserver/mediaserver.toml ;
