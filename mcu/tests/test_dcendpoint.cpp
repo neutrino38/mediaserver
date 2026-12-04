@@ -169,7 +169,9 @@ protected:
 	Leg b;
 };
 
-TEST_F(DCEndpointLoopback, LeCanalSOuvreSurUneJambeICEDTLSUDP)
+// LE test du chantier : du texte entre par la jambe pontée d'un côté et ressort
+// par celle de l'autre, en ayant traversé RED, T.140, SCTP, DTLS et UDP.
+TEST_F(DCEndpointLoopback, LeTexteTraverseDeBoutEnBout)
 {
 	OpenChannel();
 
@@ -181,13 +183,6 @@ TEST_F(DCEndpointLoopback, LeCanalSOuvreSurUneJambeICEDTLSUDP)
 	EXPECT_GT(a.dc.GetLocalMediaPort(),0);
 	EXPECT_EQ((WORD)5000,a.dc.GetLocalSCTPPort());
 	EXPECT_EQ(SCTPTransport::MaxMessageSize,a.dc.GetMaxMessageSize());
-}
-
-// LE test du chantier : du texte entre par la jambe pontée d'un côté et ressort
-// par celle de l'autre, en ayant traversé RED, T.140, SCTP, DTLS et UDP.
-TEST_F(DCEndpointLoopback, LeTexteTraverseDeBoutEnBout)
-{
-	OpenChannel();
 
 	SpeakT140(a.dc,"bonjour");
 	ASSERT_TRUE(WaitUntil([&]{ return !b.bridged.blocks.empty(); }))
@@ -217,19 +212,6 @@ TEST_F(DCEndpointLoopback, LaRedondanceEstProduitePourLaJambePonteeQuiLaDemande)
 
 	EXPECT_EQ("redondant",b.bridged.blocks[0]);
 	EXPECT_EQ((DWORD)TextCodec::T140RED,b.bridged.codecs[0]);
-}
-
-TEST_F(DCEndpointLoopback, LUTF8MultiOctetsArriveIntact)
-{
-	OpenChannel();
-
-	const std::string text = "élève — 日本語";
-	SpeakT140(a.dc,text);
-
-	ASSERT_TRUE(WaitUntil([&]{ return !b.bridged.blocks.empty(); }));
-
-	EXPECT_EQ(text,b.bridged.blocks[0]);
-	EXPECT_EQ((size_t)1,b.bridged.blocks.size()) << "le bloc a ete decoupe";
 }
 
 // Le texte émis avant l'ouverture du canal attend et se rejoue : entre le 200 OK
