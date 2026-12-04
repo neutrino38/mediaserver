@@ -396,7 +396,9 @@ le rapport gain/risque.
    test modifié se recompile en 13 s, au lieu de 2 min 51 s. Reste
    libmedikit, un sous-module : son Makefile se change dans son propre dépôt.
    **Exécution parallèle** : `make check` répartit les suites entre plusieurs
-   processus (`mcu/tests/run_parallel.py`), sans jamais couper une suite.
+   processus (`mcu/tests/run_parallel.py`). Une suite plus longue qu'un lot
+   est coupée en ses tests, qui doivent donc passer seuls : les règles sont
+   dans `mcu/tests/README.md`.
    Mesuré sur une machine à 2 cœurs : 220 s en séquentiel, 66 à 75 s avec
    4 processus. Elle a révélé quatre tests qui supposaient une machine au
    repos ; leurs bornes sont corrigées (`RtmpCacheRace`, `RtpRenegotiation`,

@@ -23,15 +23,38 @@ de test modifié se recompile donc seul, en une dizaine de secondes, et `-j`
 compile plusieurs fichiers à la fois.
 
 `make check` répartit les suites entre plusieurs processus
-(`tests/run_parallel.py`). Une suite n'est jamais coupée : ses tests restent
-dans l'ordre, dans le même processus. Une suite peut donc garder un port fixe
-ou un fichier fixe, à condition qu'aucune autre suite n'emploie le même.
+(`tests/run_parallel.py`). Un lot dure la part d'un processus, ou le test le
+plus long s'il dure plus. Il n'y a donc jamais plus de lots que de processus.
+Une suite plus longue qu'un lot est coupée : ses tests partent dans des
+processus différents. Exemple : avec 16 processus, `SpeechProcessorAsr`
+(25 s) est coupée, `BfcpUdp` aussi.
+
+Un test doit donc passer seul dans son processus :
+
+- pas de port fixe. Un serveur de test prend son port avec
+  `testnet::FreePort()` (`tests/freeport.h`). Ce port est tiré sous la plage
+  éphémère du noyau (32768 et plus) : aucun `connect()` d'un autre processus ne
+  peut le prendre avant que le serveur ne le lie ;
+- pas de fichier au même nom qu'un autre test ;
+- pas d'état laissé par un test précédent. Un objet commun créé au premier
+  usage, comme `RtpSessionSet::Default()`, se crée avant la mesure qui
+  l'ignorerait.
+
+Pour le vérifier, lancer chaque test seul :
+
+```sh
+for t in $(./tests/runtests --gtest_list_tests | awk '/^[^ ]/{s=$1} /^  /{print s $1}'); do
+	./tests/runtests --gtest_filter="$t" >/dev/null 2>&1 || echo "ECHEC $t"
+done
+```
 
 - `CHECK_JOBS=<n>` fixe le nombre de processus simultanés. Par défaut : deux
   fois le nombre de cœurs, et au moins 4, car la suite attend plus qu'elle ne
   calcule.
-- Les lots sont équilibrés sur les durées du passage précédent, gardées dans
-  `media/build/debug/tests/run/timings.json`.
+- Les lots sont équilibrés sur les durées par test du passage précédent,
+  gardées dans `media/build/debug/tests/run/timings.json`.
+- Sur une machine à 2 cœurs, le CPU limite la suite : plus de 8 processus n'y
+  gagne rien.
 - Les journaux du mcu de chaque lot sont dans
   `media/build/debug/tests/run/batch-NNN.log`. La sortie complète d'un lot en
   échec est affichée à la fin.
