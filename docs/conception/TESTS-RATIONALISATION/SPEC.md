@@ -474,6 +474,16 @@ le rapport gain/risque.
    - `test_rate_control.cpp` devient les trois fichiers de §3.5 ;
    - `RTPBuffer` passe dans `test_rtpbuffer.cpp`.
    `docs/RATE-CONTROL.md` §14 ne nommait aucun fichier : seul §17 change.
+   **Réduction IPv6 (§4.4) faite** : 38 tests deviennent 11. Une table par
+   appelant (`SetRemotePort`, `SetAnnouncedIp`, `AddICECandidate`) prouve le
+   câblage ; les cas de notation et de plage restent dans
+   `test_ipaddress.cpp`. Les tests ICE n'assertaient que « non nul », or
+   `AddICECandidate` rend 1 aussi quand il ignore un candidat : leur table porte
+   deux refus, seuls à prouver la lecture de l'adresse. Le test de priorité
+   entre familles, qui ne pouvait pas échouer, est retiré.
+   `LeDefautEstPublicV4EtSeDeplace` tourne partout avec `2001:db8::1`.
+   `AccepteUneAdresseInterneV6QuelleQueSoitSaPlage` reste sauté sans v6
+   attachée : `AddInternal` exige l'attachement.
 
 Pour toute suppression : la règle de `TEST.md` s'applique, un garde-fou dont
 le pouvoir de détection a été vérifié par mutation ne se supprime pas, et

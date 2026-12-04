@@ -491,10 +491,10 @@ check-senderbwe: $(TESTBIN)
 	./$(TESTBIN) --gtest_filter='SenderBWE*:TrendlineDetector*:TransportFeedbackWire*:TransportFeedbackGenerator*:TransportCCWiring*:SentPacketHistoryTest*' --gtest_also_run_disabled_tests
 
 # Suite « transcodeurs sans thread » (jsr309_transcode_sans_thread.md).
-# Tableau de bord du chantier : caracterisation, chemins inline audio/video,
+# Tableau de bord du chantier : chemins inline audio/video,
 # pont, et les scenarios de recette jouables sans appel reel.
 check-transcoder: $(TESTBIN)
-	./$(TESTBIN) --gtest_filter='TranscoderRecette*:TranscoderCharacterization*:AudioDecoderInline*:VideoDecoderInline*:AudioEncoderInline*:VideoEncoderInline*:AudioBridgingTest*:VideoBridgingTest*'
+	./$(TESTBIN) --gtest_filter='TranscoderRecette*:AudioDecoderInline*:VideoDecoderInline*:AudioEncoderInline*:VideoEncoderInline*:AudioBridgingTest*:VideoBridgingTest*'
 
 # Le prompt de comp contre le vrai Mistral (reseau et cle requis, hors check).
 check-speech-comp: $(TESTBIN)

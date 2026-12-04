@@ -1,10 +1,9 @@
 /**
  * test_ipaddress.cpp — IPAddress / IPEndpoint (mcu/include/ipaddress.h).
  *
- * CES TESTS SONT ACTIFS : ils sont joués par `make check`, contrairement à
- * `test_ipv6.cpp` qui décrit la CIBLE du chantier (suites `IPv6*`, tests
- * `DISABLED_`). La brique d'adresse, elle, doit être verte dès maintenant —
- * c'est la fondation sur laquelle RTPSession sera migré.
+ * C'est ici que la brique d'adresse est testée. `test_ipv6.cpp` ne vérifie que
+ * le câblage : une preuve par appelant (RTPSession, AddICECandidate, Endpoint)
+ * qu'il passe par elle.
  *
  * Ils sont ADVERSES : ce qui est vérifié en priorité, ce sont les formes que le
  * code historique acceptait en silence (`inet_addr` : 192.168.1, 0300.0250.0.1,
