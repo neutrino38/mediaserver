@@ -11,7 +11,7 @@
  *      et le test tourne dans un EXPECT_EXIT pour que seul lui tombe.
  *
  * Conception : docs/conception/BFCP-INTERNE/SPEC.md §4.1, lot 1. Modèle :
- * test_rtcp_hardening.cpp, même technique, même doctrine (TEST.md).
+ * test_rtcp.cpp, même technique, même doctrine (TEST.md).
  *
  * Deux garde-fous ferment la suite : un message honnête reste décodé. Sans eux
  * un parseur qui refuserait tout passerait cette suite entière.

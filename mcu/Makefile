@@ -474,16 +474,14 @@ check: $(TESTBIN) $(BIN)/speech-server
 check-serial: $(TESTBIN) $(BIN)/speech-server
 	./$(TESTBIN)
 
-# Suite IPv6 (tag :ipv6, cf. tests/test_ipv6.cpp).
-# ATTENDUE EN ECHEC tant qu'IPv6 n'est pas implemente : elle n'est PAS jouee par
-# `make check`. Les tests sont prefixes DISABLED_ (exclus par defaut) et leurs
-# suites prefixees IPv6 (selectionnables par filtre) — d'ou les deux options.
+# Suite IPv6 (tag :ipv6, cf. tests/test_ipv6.cpp). `make check` joue ses tests
+# actifs ; cette cible joue aussi ceux qui restent prefixes DISABLED_.
 check-ipv6: $(TESTBIN)
 	./$(TESTBIN) --gtest_filter='IPv6*' --gtest_also_run_disabled_tests
 
-# Suite contrôle de débit (chantier rate-control, cf. tests/test_rate_control.cpp).
-# Joue AUSSI les tests DISABLED_ (caractérisation de défauts levés un a un).
-# Les mécanismes sous test sont décrits dans docs/RATE-CONTROL.md.
+# Suite contrôle de débit : tests/test_remote_rate_estimator.cpp,
+# test_overuse_detector.cpp et test_remb_throttler.cpp. Joue AUSSI les tests
+# DISABLED_. Les mécanismes sous test sont décrits dans docs/RATE-CONTROL.md.
 check-ratecontrol: $(TESTBIN)
 	./$(TESTBIN) --gtest_filter='RateControl*' --gtest_also_run_disabled_tests
 

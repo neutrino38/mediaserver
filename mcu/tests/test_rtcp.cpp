@@ -1,5 +1,5 @@
 /**
- * test_rtcp_hardening.cpp — suite ADVERSE du parseur RTCP (chantier 5, cf.
+ * test_rtcp.cpp — suite ADVERSE du parseur RTCP (chantier 5, cf.
  * network_parsers_hardening_plan.md).
  *
  * RTCP arrive par UDP, avant toute authentification quand SRTP n'est pas armé :
@@ -325,4 +325,49 @@ TEST(RtcpSdes, UnCnameValideEstLu)
 	EXPECT_EQ(0xABCDEF01u, desc->GetSSRC());
 	EXPECT_EQ(4, desc->GetItem(0)->GetSize());
 	delete rtcp;
+}
+
+// ---------------------------------------------------------------------------
+// IsRTCP et la garde de niveau compound
+// ---------------------------------------------------------------------------
+
+TEST(RtcpAdversarial, IsRtcpRejectsTooShort)
+{
+	BYTE b[3] = {0x80, 200, 0};  // < sizeof(rtcp_common_t) (4 octets)
+	EXPECT_FALSE(RTCPCompoundPacket::IsRTCP(b, sizeof(b)));
+}
+
+TEST(RtcpAdversarial, IsRtcpRejectsWrongVersion)
+{
+	BYTE b[8] = {0};
+	b[0] = 0x40; b[1] = 200;     // V=1, pt=SR
+	EXPECT_FALSE(RTCPCompoundPacket::IsRTCP(b, sizeof(b)));
+}
+
+TEST(RtcpAdversarial, IsRtcpRejectsPtOutOfRange)
+{
+	BYTE b[8] = {0};
+	b[0] = 0x80;
+	b[1] = 100;  EXPECT_FALSE(RTCPCompoundPacket::IsRTCP(b, sizeof(b))); // < 200
+	b[1] = 207;  EXPECT_FALSE(RTCPCompoundPacket::IsRTCP(b, sizeof(b))); // > 206
+}
+
+TEST(RtcpAdversarial, ParseNonRtcpReturnsNull)
+{
+	BYTE b[8] = {0};
+	b[0] = 0x80; b[1] = 96;      // ressemble à du RTP, pas du RTCP
+	EXPECT_EQ(RTCPCompoundPacket::Parse(b, sizeof(b)), nullptr);
+}
+
+// En-tête RTCP valide (V=2, pt=SR) mais champ length démesuré : Parse doit
+// renvoyer NULL ("Wrong rtcp packet size") sans lire au-delà du buffer.
+TEST(RtcpAdversarial, ParseRejectsLengthOverflow)
+{
+	BYTE b[8] = {0};
+	b[0] = 0x80; b[1] = 200;     // V=2, SenderReport
+	b[2] = 0xFF; b[3] = 0xFF;    // length = 0xFFFF mots -> ~256 Ko annoncés
+	ASSERT_TRUE(RTCPCompoundPacket::IsRTCP(b, sizeof(b)));
+	RTCPCompoundPacket* c = RTCPCompoundPacket::Parse(b, sizeof(b));
+	EXPECT_EQ(c, nullptr) << "longueur RTCP débordante non rejetée";
+	delete c; // no-op si nullptr
 }

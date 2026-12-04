@@ -1,29 +1,31 @@
 /**
- * test_rtp_rtcp.cpp — parsing RTP/RTCP sur capture réelle (rtp.h).
+ * test_rtp.cpp — l'en-tête RTP (rtp.h) : capture réelle, aller-retour, et
+ * paquets qui mentent.
  *
- * Utilise une FIXTURE pcap versionnée (`tests/fixtures/rtp_rtcp.pcap`, extraite
- * de la capture `record.pcap` du dépôt en ne gardant que le trafic RTP/RTCP) et
- * rejoue chaque datagramme UDP à travers les parseurs du mcu :
- *   - `RTPPacket(media, data, size)` (décodage d'en-tête RTP) ;
- *   - `RTCPCompoundPacket::IsRTCP` / `::Parse` (paquets composés RTCP).
+ * - Capture : une FIXTURE pcap versionnée (`tests/fixtures/rtp_rtcp.pcap`,
+ *   trafic RTP/RTCP extrait de `record.pcap`) rejoue chaque datagramme UDP à
+ *   travers `RTPPacket` et `RTCPCompoundPacket`. Son chemin est injecté par
+ *   -DTEST_PCAP_FILE (make check TEST_PCAP=/chemin) ; absente, le test est
+ *   sauté.
+ * - Aller-retour : construire, sérialiser, relire.
+ * - Suite adverse (chantier 5) : un en-tête RTP décrit sa propre longueur
+ *   (douze octets, quatre par CSRC, une extension jusqu'à 262 140 octets), et
+ *   rien ne la garantit contre la taille du datagramme. La longueur du média
+ *   se calcule par `taille - longueur d'en-tête` : accepté, un paquet menteur
+ *   la ferait passer sous zéro. Le paquet menteur est rejeté ; un paquet
+ *   honnête, extension comprise, reste décodé.
  *
- * On vérifie, sur des paquets réels : version RTP = 2, cohérence par SSRC
- * (plusieurs paquets, numéros de séquence qui progressent), et côté RTCP la
- * présence de rapports (SenderReport/ReceiverReport) correctement décodés.
- *
- * Le mediaserver n'avait aucun test de sa pile RTP/RTCP ; c'en est le premier
- * filet, adossé à du trafic capturé plutôt qu'à des trames synthétiques.
- *
- * Le chemin de la fixture est injecté via -DTEST_PCAP_FILE (surchargeable :
- * make check TEST_PCAP=/chemin). Absente, le test est SKIPPÉ.
+ *     ./tests/runtests --gtest_filter='Rtp*'
  */
 #include <gtest/gtest.h>
 #include <cstdio>
 #include <cstdint>
 #include <cstring>
 #include <map>
+#include <new>
 #include <vector>
 
+#include "guardedbuffer.h"
 #include "rtp.h"
 
 #ifndef TEST_PCAP_FILE
@@ -330,45 +332,186 @@ TEST(RtpAdversarial, HeaderOnlyNoPayload)
 	EXPECT_EQ(rtp.GetMediaLength(), 0u);
 }
 
-// --- RTCP ------------------------------------------------------------------
+// ===========================================================================
+// Suite adverse de l'en-tête RTP
+// ===========================================================================
 
-TEST(RtcpAdversarial, IsRtcpRejectsTooShort)
+namespace {
+
+// En-tête RTP minimal : V=2, pas de padding, X/cc paramétrables.
+void PushRtpHeader(std::vector<BYTE>& out, bool extension, BYTE cc, BYTE pt = 96)
 {
-	BYTE b[3] = {0x80, 200, 0};  // < sizeof(rtcp_common_t) (4 octets)
-	EXPECT_FALSE(RTCPCompoundPacket::IsRTCP(b, sizeof(b)));
+	out.push_back(0x80 | (extension ? 0x10 : 0x00) | (cc & 0x0F));
+	out.push_back(pt);
+	out.push_back(0x00); out.push_back(0x01); //seq
+	out.push_back(0x00); out.push_back(0x00); out.push_back(0x00); out.push_back(0x64); //ts
+	out.push_back(0xDE); out.push_back(0xAD); out.push_back(0xBE); out.push_back(0xEF); //ssrc
 }
 
-TEST(RtcpAdversarial, IsRtcpRejectsWrongVersion)
+} // namespace
+
+// ---------------------------------------------------------------------------
+// Ce que le paquet annonce doit tenir dans ce qui a été reçu
+// ---------------------------------------------------------------------------
+
+TEST(RtpHeader, UnPaquetSansCsrcNiExtensionEstLuNormalement)
 {
-	BYTE b[8] = {0};
-	b[0] = 0x40; b[1] = 200;     // V=1, pt=SR
-	EXPECT_FALSE(RTCPCompoundPacket::IsRTCP(b, sizeof(b)));
+	std::vector<BYTE> pkt;
+	PushRtpHeader(pkt, false, 0);
+	for (int i = 0; i < 10; ++i)
+		pkt.push_back(0xAA);
+
+	RTPTimedPacket packet(MediaFrame::Video, pkt.data(), pkt.size());
+	EXPECT_TRUE(packet.IsValid());
+	EXPECT_EQ(12u, packet.GetRTPHeaderLen());
+	EXPECT_EQ(10u, packet.GetMediaLength());
+	EXPECT_EQ(0xDEADBEEFu, packet.GetSSRC());
 }
 
-TEST(RtcpAdversarial, IsRtcpRejectsPtOutOfRange)
+// Chaque ligne annonce plus qu'elle ne porte. Accepté, le paquet calculerait
+// la longueur de son média par `taille - longueur d'en-tête`, sous zéro.
+TEST(RtpHeader, UnPaquetMenteurEstRejeteSansTailleAbsurde)
 {
-	BYTE b[8] = {0};
-	b[0] = 0x80;
-	b[1] = 100;  EXPECT_FALSE(RTCPCompoundPacket::IsRTCP(b, sizeof(b))); // < 200
-	b[1] = 207;  EXPECT_FALSE(RTCPCompoundPacket::IsRTCP(b, sizeof(b))); // > 206
+	struct Liar { const char* name; std::vector<BYTE> bytes; };
+	const Liar cases[] = {
+		{ "cc=15 : 60 octets de CSRC réclamés, aucun porté", [] {
+			std::vector<BYTE> p;
+			PushRtpHeader(p, false, 15);
+			return p; }() },
+		{ "X=1 sans la place d'un en-tête d'extension", [] {
+			std::vector<BYTE> p;
+			PushRtpHeader(p, true, 0);
+			return p; }() },
+		{ "extension de 1024 mots dans 20 octets", [] {
+			std::vector<BYTE> p;
+			PushRtpHeader(p, true, 0);
+			p.insert(p.end(), { 0xBE, 0xDE, 0x04, 0x00, 0, 0, 0, 0 });
+			return p; }() },
+		// Le tampon interne du paquet fait 1700 octets.
+		{ "datagramme de 4096 octets", [] {
+			std::vector<BYTE> p;
+			PushRtpHeader(p, false, 0);
+			p.resize(4096, 0x5A);
+			return p; }() },
+		{ "datagramme de 8 octets, plus court que l'en-tête fixe",
+			{ 0x80, 96, 0, 1, 0, 0, 0, 0 } },
+		{ "P=1, un bourrage de 7 octets dans 2 de charge", [] {
+			std::vector<BYTE> p;
+			PushRtpHeader(p, false, 0);
+			p[0] |= 0x20;
+			p.insert(p.end(), { 0xAA, 0x07 });
+			return p; }() },
+		{ "P=1, un compte de bourrage nul", [] {
+			std::vector<BYTE> p;
+			PushRtpHeader(p, false, 0);
+			p[0] |= 0x20;
+			p.insert(p.end(), { 0xAA, 0x00 });
+			return p; }() },
+	};
+
+	for (const Liar& c : cases)
+	{
+		SCOPED_TRACE(c.name);
+		std::vector<BYTE> bytes = c.bytes;
+		RTPTimedPacket packet(MediaFrame::Video, bytes.data(), bytes.size());
+		EXPECT_FALSE(packet.IsValid());
+		EXPECT_EQ(0u, packet.GetMediaLength());
+	}
 }
 
-TEST(RtcpAdversarial, ParseNonRtcpReturnsNull)
+// ---------------------------------------------------------------------------
+// Le bourrage (RFC 3550 §5.1) : P=1, le dernier octet compte les octets de
+// bourrage, lui compris. Les sondes de débit WebRTC sont des paquets
+// entièrement en bourrage sur le SSRC média : sans retrait, leurs zéros
+// entrent au dépaquetiseur comme du média et corrompent l'image.
+// ---------------------------------------------------------------------------
+
+// P=1 : le bourrage ne fait pas partie de la charge utile.
+TEST(RtpHeader, LeBourrageEstRetireDeLaChargeUtile)
 {
-	BYTE b[8] = {0};
-	b[0] = 0x80; b[1] = 96;      // ressemble à du RTP, pas du RTCP
-	EXPECT_EQ(RTCPCompoundPacket::Parse(b, sizeof(b)), nullptr);
+	std::vector<BYTE> pkt;
+	PushRtpHeader(pkt, false, 0);
+	pkt[0] |= 0x20;                           //P=1
+	for (int i = 0; i < 4; ++i)
+		pkt.push_back(0xAA);                  //média
+	pkt.push_back(0x00); pkt.push_back(0x00); //bourrage
+	pkt.push_back(0x03);                      //compte, lui compris
+
+	RTPTimedPacket packet(MediaFrame::Video, pkt.data(), pkt.size());
+	ASSERT_TRUE(packet.IsValid());
+	EXPECT_EQ(4u, packet.GetMediaLength());
 }
 
-// En-tête RTCP valide (V=2, pt=SR) mais champ length démesuré : Parse doit
-// renvoyer NULL ("Wrong rtcp packet size") sans lire au-delà du buffer.
-TEST(RtcpAdversarial, ParseRejectsLengthOverflow)
+// Une sonde de débit : P=1 et RIEN d'autre que du bourrage. Le paquet est
+// valide (il compte pour la séquence et l'estimateur) mais son média est vide.
+TEST(RtpHeader, UnPaquetDeBourrageSeulEstValideEtVide)
 {
-	BYTE b[8] = {0};
-	b[0] = 0x80; b[1] = 200;     // V=2, SenderReport
-	b[2] = 0xFF; b[3] = 0xFF;    // length = 0xFFFF mots -> ~256 Ko annoncés
-	ASSERT_TRUE(RTCPCompoundPacket::IsRTCP(b, sizeof(b)));
-	RTCPCompoundPacket* c = RTCPCompoundPacket::Parse(b, sizeof(b));
-	EXPECT_EQ(c, nullptr) << "longueur RTCP débordante non rejetée";
-	delete c; // no-op si nullptr
+	std::vector<BYTE> pkt;
+	PushRtpHeader(pkt, false, 0);
+	pkt[0] |= 0x20;
+	for (int i = 0; i < 219; ++i)
+		pkt.push_back(0x00);
+	pkt.push_back(220);                       //tout le paquet est du bourrage
+
+	RTPTimedPacket packet(MediaFrame::Video, pkt.data(), pkt.size());
+	ASSERT_TRUE(packet.IsValid());
+	EXPECT_EQ(0u, packet.GetMediaLength());
+}
+
+// ---------------------------------------------------------------------------
+// Le décodage des extensions
+// ---------------------------------------------------------------------------
+
+// Une extension honnête (audio level, RFC 6464) reste décodée.
+TEST(RtpHeader, UneExtensionHonneteEstToujoursDecodee)
+{
+	std::vector<BYTE> pkt;
+	PushRtpHeader(pkt, true, 0);
+	pkt.push_back(0xBE); pkt.push_back(0xDE); //profil
+	pkt.push_back(0x00); pkt.push_back(0x01); //1 mot d'extension
+	pkt.push_back(0x10);                      //id=1, len=0 (1 octet)
+	pkt.push_back(0x80 | 42);                 //vad=1, niveau=42
+	pkt.push_back(0x00); pkt.push_back(0x00); //padding
+	for (int i = 0; i < 4; ++i)
+		pkt.push_back(0xAA);                  //média
+
+	RTPTimedPacket packet(MediaFrame::Audio, pkt.data(), pkt.size());
+	ASSERT_TRUE(packet.IsValid());
+	EXPECT_EQ(4u, packet.GetMediaLength());
+
+	RTPMap extMap;
+	extMap[1] = RTPPacket::HeaderExtension::SSRCAudioLevel;
+	packet.ProcessExtensions(extMap);
+
+	EXPECT_TRUE(packet.HasAudioLevel());
+	EXPECT_TRUE(packet.GetVAD());
+	EXPECT_EQ(42, packet.GetLevel());
+}
+
+// Le paquet est construit DANS un tampon dont la fin touche une page interdite :
+// tout parcours d'extension qui dépasse le tampon interne du paquet tue le fork.
+TEST(RtpHeader, LeDecodageDExtensionNeSortPasDuPaquet)
+{
+	std::vector<BYTE> pkt;
+	PushRtpHeader(pkt, true, 0);
+	pkt.push_back(0xBE); pkt.push_back(0xDE);
+	pkt.push_back(0xFF); pkt.push_back(0xFF); //65535 mots annoncés (256 Ko)
+	pkt.push_back(0x10); pkt.push_back(0x80);
+	pkt.push_back(0x00); pkt.push_back(0x00);
+
+	//Arrondi à 8 pour que l'objet, place au ras de la page de garde, reste aligne.
+	const size_t objectSize = (sizeof(RTPTimedPacket) + 7) & ~(size_t)7;
+	GuardedBuffer guarded(NULL, objectSize);
+	ASSERT_TRUE(guarded.IsValid());
+
+	EXPECT_EXIT({
+		RTPTimedPacket* packet = new (guarded.data())
+			RTPTimedPacket(MediaFrame::Audio, pkt.data(), pkt.size());
+		RTPMap extMap;
+		extMap[1] = RTPPacket::HeaderExtension::SSRCAudioLevel;
+		//Sur un paquet rejeté, ceci ne doit rien parcourir du tout.
+		packet->ProcessExtensions(extMap);
+		packet->~RTPTimedPacket();
+		_exit(0);
+	}, ::testing::ExitedWithCode(0), "");
 }

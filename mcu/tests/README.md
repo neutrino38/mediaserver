@@ -98,20 +98,17 @@ GTEST_MCU_DEBUG=1 ./tests/runtests
 |---|---|---|
 | `test_env.cpp` | `Smoke` | — |
 | `test_amf.cpp` | `Amf` | rtmptest |
-| `test_rtmp_media.cpp` | `RtmpAudio`, `RtmpVideo` | rtmptest |
-| `test_rtmp_chunk.cpp` | `RtmpChunk` | **rtmptest** |
+| `test_rtmp.cpp` | `RtmpChunk`, `RtmpAudio`, `RtmpVideo`, `RtmpMessage`, `RtmpMediaFrame`, `RtmpChunkInput` | **rtmptest** (et suite ADVERSE RTMP : message de longueur nulle, trame vide, flux sans message ouvert) |
 | `test_websocket_frame.cpp` | `WebSocketFrame` | wstest |
 | `test_websocket_echo.cpp` | `WebSocketEcho` | **wstest** |
-| `test_rtp_rtcp.cpp` | `Rtp`, `RtpRtcp`, `RtpAdversarial`, `RtcpAdversarial` | — (round-trips RTP + capture `fixtures/rtp_rtcp.pcap` + paquets cassés) |
+| `test_rtp.cpp` | `Rtp`, `RtpRtcp`, `RtpAdversarial`, `RtpHeader` | — (round-trips RTP + capture `fixtures/rtp_rtcp.pcap` + suite ADVERSE de l'en-tête : CSRC et extension qui ne tiennent pas dans le datagramme) |
 | `test_mosaic_composition.cpp` | `MosaicGeometry`, `MosaicComposition` | — (géométrie des 12 dispositions + composition avfilter vérifiée pixel à pixel) |
 | `test_codec_type.cpp` | `CodecType` | — (le membre `type` d'un codec doit être lisible via un pointeur de base) |
 | `test_rtp_latching.cpp` | `RtpLatching` | — (latching RTP symétrique : où le média atterrit réellement, via un socket sonde en loopback) |
 | `test_rtp_stream_lock.cpp` | `RTPStreamLock` | — (le réacteur n'attend jamais un consommateur parqué : un renommage de SSRC aboutit en quelques ms, avec un puis deux consommateurs sur la même session) |
 | `test_rtp_renegotiation.cpp` | `RtpRenegotiation` | — (le trou de l'offre/réponse : un payload type renuméroté par un re-INVITE est rattrapé, un codec retiré ne l'est pas) |
-| `test_rtcp_hardening.cpp` | `Rtcp*` (11 suites) | — (suite ADVERSE RTCP : longueurs et compteurs menteurs, page de garde) |
-| `test_rtp_header_hardening.cpp` | `RtpHeader` | — (suite ADVERSE de l'en-tête RTP : CSRC et extension qui ne tiennent pas dans le datagramme) |
+| `test_rtcp.cpp` | `Rtcp*` (7 suites) | — (suite ADVERSE RTCP : longueurs et compteurs menteurs, page de garde ; `IsRTCP` et garde compound) |
 | `test_red_fec_hardening.cpp` | `RedPayload`, `FecData`, `FecDecoder` | — (suite ADVERSE RED/ULPFEC : blocs sans fin, longueurs de protection mensongères) |
-| `test_rtmp_hardening.cpp` | `RtmpMessage`, `RtmpMediaFrame`, `RtmpChunkInput` | — (suite ADVERSE RTMP : message de longueur nulle, trame vide, flux sans message ouvert) |
 | `test_websocket_http_hardening.cpp` | `WebSocketHandshake` | — (poignée de main envoyée octet par octet : URL et en-têtes doivent être réassemblés) |
 | `test_ws_client_seams.cpp` | `WsClientSeams` | — (coutures du mode client WebSocket : code de statut, reliquat, sérialisation de la requête, transport prêt) |
 | `test_ws_client_handshake.cpp` | `WsClientHandshake` | — (connexion WebSocket **sortante** : poignée de main contre le vrai serveur, trame collée au 101, échec avant le 101, masquage sur le fil) |
@@ -119,7 +116,9 @@ GTEST_MCU_DEBUG=1 ./tests/runtests
 | `test_ws_client_tls.cpp` | `WsClientTls` | — (jambe `wss://` **sortante** : ouverture et écho dans le tunnel, vérification du pair refusée sans son autorité et acceptée avec, sur une adresse littérale ; certificat et autorité jetables de `wstlsfixture.h`) |
 | `test_ws_client_endpoint.cpp` | `WsClientEndpoint` | — (la jambe texte JSR-309 en mode **client** : pontage RTP ↔ WebSocket dans les deux sens, coupure annoncée par U+FFFD des deux côtés et texte de la coupure perdu, reprise indéfinie arrêtée par `End()`, URL inutilisable refusée tout de suite, cible publiée au lieu de l'écoute, ouverture muette abandonnée. **Deux tests durent 5 à 7 s** : ils attendent le backoff de reprise, qui est la chose à prouver) |
 | `test_ws_client_xmlrpc.cpp` | `WsClientXmlRpc` | — (la jambe sortante vue du CONTRÔLEUR : `ConnectMediaConnection` recensée dans `jsr309CmdList`, ordre et typage des paramètres, jambe armée qui atteint le pair, média non texte et URL inutilisable refusés, identifiants inconnus, appel mal typé qui ne tue pas le serveur) |
-| `test_rate_control.cpp` | `RateControlEstimator`, `RateControlDetector`, `RateControlThrottler`, `RateControlRemb` | — (contrôle de débit, chantier rate-control : les 7 caractérisations du lot 0 ont été levées par le lot 1, les 20 tests sont des garde-fous joués par `make check` ; `make check-ratecontrol` reste le raccourci de la suite) |
+| `test_remote_rate_estimator.cpp` | `RateControlEstimator`, `RateControlBrake` | — (machine AIMD : suivi du débit, plafond fenêtré, frein, listeners) |
+| `test_overuse_detector.cpp` | `RateControlDetector`, `RateControlJitter` | — (détecteur par flux : table de scénarios par phases, invariants du filtre de Kalman) |
+| `test_remb_throttler.cpp` | `RateControlThrottler`, `RateControlRemb` | — (amortisseur du feedback sortant : table de décision, trois scénarios ; paquet REMB). `make check-ratecontrol` joue les trois fichiers |
 
 ## `tools/` — ce qui n'est pas un test
 
