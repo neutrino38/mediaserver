@@ -95,6 +95,18 @@ namespace
 	}
 }
 
+bool StunClient::DecodeMapped(STUNMessage* response, const BYTE* transId, IPAddress& address, WORD& port)
+{
+	//XOR-MAPPED d'abord (RFC 5389), MAPPED en repli (RFC 3489) : les vieux
+	//serveurs ne connaissent que le second.
+	if (DecodeAddress(response->GetAttribute(STUNMessage::Attribute::XorMappedAddress),
+	                  true, transId, address, port))
+		return true;
+
+	return DecodeAddress(response->GetAttribute(STUNMessage::Attribute::MappedAddress),
+	                     false, transId, address, port);
+}
+
 const char* StunClient::DefaultServer()
 {
 	//Serveur public, joignable partout, sans compte : le défaut doit marcher
@@ -105,7 +117,7 @@ const char* StunClient::DefaultServer()
 	return "stun.l.google.com:19302";
 }
 
-bool StunClient::ParseServer(const char* text, IPEndpoint& out, std::string& error)
+bool StunClient::ParseServer(const char* text, IPEndpoint& out, std::string& error, int family)
 {
 	if (!text || !*text)
 	{
@@ -159,12 +171,15 @@ bool StunClient::ParseServer(const char* text, IPEndpoint& out, std::string& err
 		return false;
 	}
 
-	//Résolution en IPv4 : --nat auto ne sert que le NAT IPv4, il n'y a pas de
-	//NAT IPv6 dans ce produit (NETWORK-CONFIGURATION.md). Un littéral IPv6 ne
-	//peut donc jamais convenir : le dire, plutôt que « sans adresse IPv4 ».
-	if (IPAddress::Parse(host).IsV6())
+	//--nat auto ne sert que le NAT IPv4 : il n'y a pas de NAT IPv6 dans ce
+	//produit (NETWORK-CONFIGURATION.md). Un littéral de l'autre famille ne peut
+	//donc jamais convenir : le dire, plutôt que « sans adresse IPv4 ».
+	const IPAddress literal = IPAddress::Parse(host);
+	if (literal.IsSet() && literal.Family() != family)
 	{
-		error = "serveur STUN \"" + host + "\" : IPv6 non pris en charge, le NAT servi est IPv4 seulement";
+		error = "serveur STUN \"" + host + "\" : " +
+		        (family == AF_INET ? "IPv6 non pris en charge, le NAT servi est IPv4 seulement"
+		                           : "adresse IPv4, une sonde IPv6 demande un serveur IPv6");
 		return false;
 	}
 
@@ -172,12 +187,12 @@ bool StunClient::ParseServer(const char* text, IPEndpoint& out, std::string& err
 	//rien à y faire. Il rejetait un nom ne menant qu'à la loopback, alors qu'un
 	//serveur de test local est exactement cela.
 	int                  err = 0;
-	std::list<IPAddress> addrs = IPAddress::Resolve(host.c_str(), err, AF_INET, IPAddress::Destination);
+	std::list<IPAddress> addrs = IPAddress::Resolve(host.c_str(), err, family, IPAddress::Destination);
 
 	IPAddress server;
 	for (std::list<IPAddress>::const_iterator it = addrs.begin(); it != addrs.end(); ++it)
 	{
-		if (it->IsV4())
+		if (it->Family() == family && !it->IsV4Mapped())
 		{
 			server = *it;
 			break;
@@ -186,7 +201,8 @@ bool StunClient::ParseServer(const char* text, IPEndpoint& out, std::string& err
 
 	if (!server.IsSet())
 	{
-		error = "serveur STUN \"" + host + "\" sans adresse IPv4 (err " + std::to_string(err) + ")";
+		error = "serveur STUN \"" + host + "\" sans adresse " + (family == AF_INET ? "IPv4" : "IPv6") +
+		        " (err " + std::to_string(err) + ")";
 		return false;
 	}
 
@@ -299,14 +315,7 @@ static bool ProbeOn(int fd, WORD localPort, const IPEndpoint& server,
 			continue;
 		}
 
-		//XOR-MAPPED d'abord (RFC 5389), MAPPED en repli (RFC 3489) : les vieux
-		//serveurs ne connaissent que le second.
-		bool decoded = DecodeAddress(msg->GetAttribute(STUNMessage::Attribute::XorMappedAddress),
-		                             true, transId, out.address, out.port);
-
-		if (!decoded)
-			decoded = DecodeAddress(msg->GetAttribute(STUNMessage::Attribute::MappedAddress),
-			                        false, transId, out.address, out.port);
+		const bool decoded = StunClient::DecodeMapped(msg, transId, out.address, out.port);
 
 		delete msg;
 

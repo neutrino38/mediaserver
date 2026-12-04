@@ -25,109 +25,11 @@
 #include <string>
 #include <thread>
 
+#include "fakestunserver.h"
 #include "stunclient.h"
 #include "medkit/stunmessage.h"
 
 namespace {
-
-// Serveur STUN minimal : répond à toute Binding Request par une Binding
-// Response portant XOR-MAPPED-ADDRESS. `portOffset` décale le port annoncé —
-// c'est ainsi qu'on simule un NAT qui translate les ports.
-class FakeStunServer
-{
-public:
-	explicit FakeStunServer(int portOffset = 0) : offset(portOffset) {}
-
-	bool Start()
-	{
-		fd = socket(AF_INET, SOCK_DGRAM, 0);
-		if (fd < 0)
-			return false;
-
-		sockaddr_in addr = {};
-		addr.sin_family      = AF_INET;
-		addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-		if (bind(fd, (sockaddr*)&addr, sizeof(addr)) != 0)
-			return false;
-
-		socklen_t len = sizeof(addr);
-		if (getsockname(fd, (sockaddr*)&addr, &len) != 0)
-			return false;
-
-		port    = ntohs(addr.sin_port);
-		running = true;
-		worker  = std::thread(&FakeStunServer::Run, this);
-		return true;
-	}
-
-	~FakeStunServer()
-	{
-		running = false;
-		if (fd >= 0)
-			shutdown(fd, SHUT_RDWR);
-		if (worker.joinable())
-			worker.join();
-		if (fd >= 0)
-			close(fd);
-	}
-
-	WORD Port() const { return port; }
-	int  Served() const { return served.load(); }
-
-private:
-	void Run()
-	{
-		while (running)
-		{
-			pollfd pfd;
-			pfd.fd      = fd;
-			pfd.events  = POLLIN;
-			pfd.revents = 0;
-
-			if (poll(&pfd, 1, 50) <= 0)
-				continue;
-
-			BYTE        buffer[1500];
-			sockaddr_in from = {};
-			socklen_t   len  = sizeof(from);
-
-			const ssize_t size = recvfrom(fd, buffer, sizeof(buffer), 0, (sockaddr*)&from, &len);
-			if (size <= 0)
-				continue;
-
-			STUNMessage* req = STUNMessage::Parse(buffer, size);
-			if (!req)
-				continue;
-
-			//La réponse porte l'adresse SOURCE vue par le serveur — décalée du
-			//port si l'on simule une traduction.
-			sockaddr_in mapped = from;
-			mapped.sin_port = htons((WORD)(ntohs(from.sin_port) + offset));
-
-			STUNMessage* resp = req->CreateResponse();
-			resp->AddXorAddressAttribute(&mapped);
-
-			BYTE  out[1500];
-			DWORD outLen = resp->NonAuthenticatedFingerPrint(out, sizeof(out));
-
-			//Compté AVANT l'envoi : sinon le client peut recevoir sa réponse,
-			//terminer, et lire le compteur avant que ce thread ne l'incrémente.
-			//La course était dans le test, pas dans le client — et elle ne se
-			//voyait qu'en suite complète, jamais en test isolé.
-			++served;
-			sendto(fd, out, outLen, 0, (sockaddr*)&from, len);
-			delete resp;
-			delete req;
-		}
-	}
-
-	int              fd      = -1;
-	WORD             port    = 0;
-	int              offset  = 0;
-	std::atomic<bool> running{false};
-	std::atomic<int>  served{0};
-	std::thread      worker;
-};
 
 const IPAddress kLoopback = IPAddress::Parse("127.0.0.1");
 

@@ -6,6 +6,7 @@
 #include <sys/socket.h>
 #include <netinet/in.h>
 #include <arpa/inet.h>
+#include <condition_variable>
 #include <mutex>
 #include <memory>
 #include <map>
@@ -359,6 +360,14 @@ public:
 	//datagrammes, et c'est ce thread — le seul qui ait le droit de chiffrer — qui
 	//les vide.
 	void WakeUp();
+
+	//Public connectivity check (publicconnectivity.h): a plain Binding Request,
+	//outside ICE, from the RTP socket to a STUN server. One probe in flight at
+	//most; sending the same transId again is a retransmission.
+	bool SendStunProbe(const IPEndpoint& server, const BYTE* transId);
+	//Waits for the answer at most `timeoutMs`. Never from the reactor: the
+	//reactor delivers it.
+	bool WaitStunProbe(DWORD timeoutMs, IPAddress& mapped, WORD& port);
 
 	//Réacteur qui bat cette session, à poser AVANT Init. Refusé après, parce que
 	//End() doit se retirer du groupe où Init l'a inscrite, et pas d'un autre.
@@ -716,6 +725,17 @@ private:
 	//redémarrage ICE — SetRemoteSTUNCredentials avec un mot de passe DIFFÉRENT —
 	//puisque la paire validée ne vaut plus rien pour la nouvelle session.
 	bool	iceOwnsSendAddr;
+	//STUN probe in flight (SendStunProbe). Matched on the response source:
+	//STUNMessage does not expose the transaction ID of a parsed message.
+	std::mutex		stunProbeMutex;
+	std::condition_variable	stunProbeCond;
+	bool			stunProbePending = false;
+	bool			stunProbeAnswered = false;
+	IPEndpoint		stunProbeServer;
+	BYTE			stunProbeTransId[12] = {};
+	IPAddress		stunProbeMapped;
+	WORD			stunProbePort = 0;
+	bool TakeStunProbeResponse(STUNMessage* stun, const IPEndpoint& from);
 	//Trace « mot de passe ICE local manquant » : une fois, pas un check sur deux.
 	bool	iceMissingLocalPwdReported;
 	//P5 : anti-rebond one-shot de l'événement « média établi » (premier paquet RTP/SRTP

@@ -174,6 +174,17 @@ voice_id = "<identifiant Mistral>"
 
 Le rechargement ne change pas. `systemctl reload speech-server` relit le fichier. Il l'applique s'il est valide, et garde l'ancienne configuration sinon.
 
+## mediaserver : contrôle de la connectivité publique (release 2)
+
+La release 2 (`1.20.0-2`) ajoute un contrôle régulier des adresses publiques.
+
+- **Désactivé par défaut**. On l'active avec `[network] stun_check_secs`, par exemple `60` ;
+- à chaque tour, le serveur ouvre une session RTP sur `publicv4` et sur `publicv6`, s'ils sont disponibles. Il envoie une requête STUN à `[network] stun_server` ;
+- `/status/general` publie le résultat dans `network.publicConnectivity`. Pour chaque profil, l'état vaut `ok`, `unreachable`, `address-mismatch`, `port-translated`, `no-stun-server` ou `error` ;
+- `stun_server` vaut par défaut un serveur public de Google. Activer le contrôle sans changer cette clé envoie une requête à Google à chaque tour.
+
+Détail des états : `docs/reference/status-http.md` §3.10.
+
 ## speech-server : prédiction de texte (`pred`)
 
 `pred` est la quatrième fonction de speech-server. Elle propose la suite de la phrase à une personne qui tape pendant un appel. Elle s'appuie sur le texte en cours de frappe et sur les derniers tours du dialogue.
