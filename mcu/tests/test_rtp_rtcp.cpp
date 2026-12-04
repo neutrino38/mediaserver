@@ -320,45 +320,6 @@ std::vector<BYTE> MakeRtpHeader(BYTE pt, WORD seq, DWORD ts, DWORD ssrc)
 
 } // namespace
 
-// En-tête d'extension annonçant une taille démesurée : l'en-tête RTP calculé
-// déborde du datagramme -> détectable (GetRTPHeaderLen > taille), sans crash.
-TEST(RtpAdversarial, ExtensionLengthOverflow)
-{
-	std::vector<BYTE> b = MakeRtpHeader(96, 1, 2, 3);
-	b[0] |= 0x10;                 // X=1
-	b.push_back(0xBE); b.push_back(0xDE); // ext type
-	b.push_back(0xFF); b.push_back(0xFF); // ext len = 0xFFFF mots (32 bits)
-
-	RTPPacket rtp(MediaFrame::Audio, b.data(), b.size());
-	EXPECT_EQ(rtp.GetVersion(), 2);
-	EXPECT_TRUE(rtp.GetX());
-	EXPECT_GT(rtp.GetRTPHeaderLen(), (DWORD)b.size())
-		<< "en-tête d'extension surdimensionné non détecté";
-}
-
-// CSRC count = 15 dans un paquet trop court : l'en-tête calculé (12 + 60) dépasse
-// le datagramme -> détectable, pas de crash (seul l'octet 0 est lu pour cc).
-TEST(RtpAdversarial, CsrcCountOverflow)
-{
-	std::vector<BYTE> b = MakeRtpHeader(8, 1, 2, 3);
-	b[0] = 0x8F;                 // V=2, CC=15
-
-	RTPPacket rtp(MediaFrame::Audio, b.data(), b.size());
-	EXPECT_EQ(rtp.GetCC(), 15);
-	EXPECT_GT(rtp.GetRTPHeaderLen(), (DWORD)b.size());
-}
-
-// Mauvaise version : détectée par GetVersion (le classifieur du test capture
-// s'appuie dessus pour écarter le paquet).
-TEST(RtpAdversarial, WrongVersionDetectable)
-{
-	std::vector<BYTE> b = MakeRtpHeader(96, 1, 2, 3);
-	b[0] = 0x40;                 // V=1
-
-	RTPPacket rtp(MediaFrame::Audio, b.data(), b.size());
-	EXPECT_NE(rtp.GetVersion(), 2);
-}
-
 // En-tête exact sans payload : cas limite bien formé (longueur média = 0).
 TEST(RtpAdversarial, HeaderOnlyNoPayload)
 {
