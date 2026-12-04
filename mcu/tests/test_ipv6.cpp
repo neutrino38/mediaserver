@@ -1,28 +1,22 @@
 /**
- * test_ipv6.cpp — suite ADVERSE de conformité IPv6, DÉSACTIVÉE par construction.
+ * test_ipv6.cpp — suite ADVERSE de conformité IPv6, jouée par `make check`.
  *
- * ==========================================================================
- *  TAG :ipv6  — CES TESTS SONT ATTENDUS EN ÉCHEC ET NE DOIVENT PAS ÊTRE
- *  EXÉCUTÉS TANT QU'IPv6 N'EST PAS IMPLÉMENTÉ.
- * ==========================================================================
- *
- * Matérialisation du tag : GoogleTest n'accepte PAS le caractère ':' dans un nom
- * de suite ou de test — c'est le séparateur de `--gtest_filter`. Le tag « :ipv6 »
- * est donc porté par une CONVENTION DE NOMMAGE en deux parties, qui donne le même
- * service (sélection et exclusion) :
+ * GoogleTest n'accepte PAS le caractère ':' dans un nom de suite ou de test :
+ * c'est le séparateur de `--gtest_filter`. Le tag « :ipv6 » est donc porté par
+ * une CONVENTION DE NOMMAGE en deux parties :
  *
  *   - toute suite de ce fichier est préfixée `IPv6`   -> sélection par filtre ;
- *   - tout test est préfixé `DISABLED_`               -> exclusion par défaut.
+ *   - un test préfixé `DISABLED_` est exclu par défaut.
  *
- * D'où :
+ *   ./tests/runtests --gtest_filter='IPv6*'              # les tests actifs
+ *   make -C mcu check-ipv6                               # tous, exclus compris
  *
- *   ./tests/runtests                                     # les saute (défaut)
- *   ./tests/runtests --gtest_filter='IPv6*' \
- *                    --gtest_also_run_disabled_tests     # les joue, tous
- *   make -C mcu check-ipv6                  # idem, raccourci
+ * Un seul test reste exclu : IPv6Servers.DISABLED_LeServeurRtmpAccepteUnClientV6.
+ * Il passe, mais expose une course de démontage RTMP qui le bloque par
+ * intermittence. Un échec d'un test actif est une vraie régression.
  *
- * Le jour de la migration : retirer les préfixes `DISABLED_`, garder les suites
- * `IPv6*`. Rien d'autre à toucher.
+ * Deux tests gardent IPv4 et doivent toujours passer :
+ * IPv6DualStack.LaSocketRtpEntendToujoursLIPv4 et IPv6Url.LAdresseV4NEstPasEncadree.
  *
  * --------------------------------------------------------------------------
  * INTENTION — ces tests sont ADVERSES, pas démonstratifs.

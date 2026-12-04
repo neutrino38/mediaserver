@@ -1,7 +1,6 @@
 /**
  * test_worker.cpp — Worker (worker.h) : la classe de base des classes
- * actives (std::thread + Wait), créée pour le chantier
- * wait-primitive-unification AVANT toute conversion de site.
+ * actives (std::thread + Wait).
  *
  * Fixe le contrat : démarrage/arrêt/redémarrage, arrêt IMMÉDIAT même en
  * plein sommeil (l'annulation du Wait interrompt le tick), réveil anticipé

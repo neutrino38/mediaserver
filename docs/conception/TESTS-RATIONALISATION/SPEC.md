@@ -456,15 +456,24 @@ le rapport gain/risque.
    (`RtcpHardening.AucunPaquetMenteurNeFaitLireHorsDuDatagramme`), chaque
    ligne jouée derrière la page de garde. **En-tête RTP fait** : les 7 rejets,
    bourrages menteurs compris, sont une table
-   (`RtpHeader.UnPaquetMenteurEstRejeteSansTailleAbsurde`). **VP8 non fait** :
-   ses tests sont dans le sous-module libmedikit.
+   (`RtpHeader.UnPaquetMenteurEstRejeteSansTailleAbsurde`). **VP8 laissé en
+   l'état** : ses tests sont dans le sous-module libmedikit.
 7. **Crochets de production** (§2.3, §2.4) : horloge injectable JSR-309, grâce
    en millisecondes, tick du mixeur texte, délais STUN, lecture MP4 sans
-   cadencement. À faire après le reste : chacun est une modification de
-   production, petite mais à relire.
+   cadencement. **Non retenue** : chacun modifie la production, et le risque
+   n'est pas jugé proportionné au gain de durée.
 8. **Fusions de fichiers** et en-têtes à réécrire (`test_ipv6.cpp`,
    primitives d'attente, Makefile, `TEST.md`, `mcu/tests/README.md`,
-   `docs/RATE-CONTROL.md` §14 et §17).
+   `docs/RATE-CONTROL.md` §14 et §17). **Fait**, sans perte de test :
+   - `test_rtp.cpp` réunit `test_rtp_rtcp.cpp` (partie RTP) et
+     `test_rtp_header_hardening.cpp` ;
+   - `test_rtcp.cpp` réunit `test_rtcp_hardening.cpp` et `RtcpAdversarial` ;
+   - `test_rtmp.cpp` réunit les trois fichiers RTMP ;
+   - `test_transport_feedback.cpp` absorbe le générateur, avec un seul
+     `WireRoundTrip` ;
+   - `test_rate_control.cpp` devient les trois fichiers de §3.5 ;
+   - `RTPBuffer` passe dans `test_rtpbuffer.cpp`.
+   `docs/RATE-CONTROL.md` §14 ne nommait aucun fichier : seul §17 change.
 
 Pour toute suppression : la règle de `TEST.md` s'applique, un garde-fou dont
 le pouvoir de détection a été vérifié par mutation ne se supprime pas, et
