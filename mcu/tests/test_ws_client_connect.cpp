@@ -38,6 +38,7 @@
 
 #include "ipaddress.h"
 #include "websocketserver.h"
+#include "freeport.h"
 
 namespace {
 
@@ -242,14 +243,14 @@ bool WaitFor(const std::function<bool()>& until, int timeoutMs = 3000)
 class ServerFixture
 {
 public:
-	bool Start(int firstPort)
+	bool Start()
 	{
 		handler = std::make_shared<RecordingEchoHandler>();
 		server.AddHandler("/echo", handler.get());
 
-		for (int p = firstPort; p < firstPort+50 && !port; ++p)
-			if (server.Init(p))
-				port = p;
+		const int p = testnet::FreePort(AF_INET6);
+		if (p && server.Init(p))
+			port = p;
 
 		return port && WaitForListener(port);
 	}
@@ -282,7 +283,7 @@ private:
 TEST(WsClientConnect, UneUrlV4SOuvreEtLEchoRevient)
 {
 	ServerFixture fixture;
-	if (!fixture.Start(39200))
+	if (!fixture.Start())
 		GTEST_SKIP() << "Aucun port loopback disponible (sandbox réseau ?)";
 
 	auto listener = std::make_shared<SharedListener>();
@@ -304,7 +305,7 @@ TEST(WsClientConnect, UneUrlV4SOuvreEtLEchoRevient)
 TEST(WsClientConnect, UneUrlV6EntreCrochetsSOuvre)
 {
 	ServerFixture fixture;
-	if (!fixture.Start(39250))
+	if (!fixture.Start())
 		GTEST_SKIP() << "Aucun port loopback disponible (sandbox réseau ?)";
 
 	if (!HasIPv6Loopback(fixture.Port()))
@@ -332,7 +333,7 @@ TEST(WsClientConnect, UneUrlV6EntreCrochetsSOuvre)
 TEST(WsClientConnect, UnNomQuiNeMeneQuALaLoopbackSOuvre)
 {
 	ServerFixture fixture;
-	if (!fixture.Start(39270))
+	if (!fixture.Start())
 		GTEST_SKIP() << "Aucun port loopback disponible (sandbox réseau ?)";
 
 	int err = 0;
@@ -355,7 +356,7 @@ TEST(WsClientConnect, UnNomQuiNeMeneQuALaLoopbackSOuvre)
 TEST(WsClientConnect, LeCheminEtLaQueryArriventAuPair)
 {
 	ServerFixture fixture;
-	if (!fixture.Start(39300))
+	if (!fixture.Start())
 		GTEST_SKIP() << "Aucun port loopback disponible (sandbox réseau ?)";
 
 	auto listener = std::make_shared<SharedListener>();
@@ -374,7 +375,7 @@ TEST(WsClientConnect, LeCheminEtLaQueryArriventAuPair)
 TEST(WsClientConnect, UnPortFermeSeDitParOnErrorPuisOnClose)
 {
 	ServerFixture fixture;
-	if (!fixture.Start(39350))
+	if (!fixture.Start())
 		GTEST_SKIP() << "Aucun port loopback disponible (sandbox réseau ?)";
 
 	const int dead = DeadPort();
@@ -397,7 +398,7 @@ TEST(WsClientConnect, UnPortFermeSeDitParOnErrorPuisOnClose)
 TEST(WsClientConnect, UneUrlInutilisableEchoueSansNotifier)
 {
 	ServerFixture fixture;
-	if (!fixture.Start(39400))
+	if (!fixture.Start())
 		GTEST_SKIP() << "Aucun port loopback disponible (sandbox réseau ?)";
 
 	auto listener = std::make_shared<SharedListener>();

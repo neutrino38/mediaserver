@@ -69,6 +69,7 @@
 #include "medkit/stunmessage.h"
 #include "websocketserver.h"
 #include "../src/jsr309/Endpoint.h"
+#include "freeport.h"
 
 namespace {
 
@@ -281,22 +282,6 @@ bool PortEcouteVraiment(int family, int port)
 	if (n < 0 && err == ECONNREFUSED)
 		return false;
 	return true;
-}
-
-// Port libre pour un serveur d'essai.
-int PickFreeTcpPort()
-{
-	int fd = socket(AF_INET, SOCK_STREAM, 0);
-	if (fd < 0)
-		return 0;
-	sockaddr_in addr {};
-	addr.sin_family      = AF_INET;
-	addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-	if (bind(fd, (sockaddr*)&addr, sizeof(addr)) != 0) { close(fd); return 0; }
-	socklen_t len = sizeof(addr);
-	const int port = (getsockname(fd, (sockaddr*)&addr, &len) == 0) ? ntohs(addr.sin_port) : 0;
-	close(fd);
-	return port;
 }
 
 } // namespace
@@ -880,7 +865,7 @@ TEST(IPv6Servers, LeServeurWebSocketAccepteUnClientV6)
 {
 	REQUIRE_IPV6_LOOPBACK();
 
-	const int port = PickFreeTcpPort();
+	const int port = testnet::FreePort(AF_INET6);
 	if (port == 0) GTEST_SKIP() << "pas de port TCP libre";
 
 	WebSocketServer server;
@@ -919,7 +904,7 @@ TEST(IPv6Servers, DISABLED_LeServeurRtmpAccepteUnClientV6)
 {
 	REQUIRE_IPV6_LOOPBACK();
 
-	const int port = PickFreeTcpPort();
+	const int port = testnet::FreePort(AF_INET6);
 	if (port == 0) GTEST_SKIP() << "pas de port TCP libre";
 
 	// NB : RTMPServer::Start()/Stop() sont DÉCLARÉS dans rtmpserver.h mais jamais

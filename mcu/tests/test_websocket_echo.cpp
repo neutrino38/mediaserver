@@ -27,6 +27,7 @@
 
 #include "websocketserver.h"
 #include "websocketconnection.h"
+#include "freeport.h"
 
 namespace {
 
@@ -126,16 +127,9 @@ TEST(WebSocketEcho, HandshakeAndTextEcho)
 	auto echo = std::make_shared<TextEchoWebsocketHandler>();
 	server.AddHandler("/echo", echo.get());
 
-	//Cherche un port libre dans une plage haute peu susceptible d'être occupée.
-	int port = 0;
-	for (int p = 39050; p < 39100; ++p)
-	{
-		if (server.Init(p))
-		{
-			port = p;
-			break;
-		}
-	}
+	int port = testnet::FreePort(AF_INET6);
+	if (port && !server.Init(port))
+		port = 0;
 	if (port == 0)
 		GTEST_SKIP() << "Aucun port loopback disponible pour le serveur WebSocket";
 
