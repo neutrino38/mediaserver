@@ -275,6 +275,11 @@ protected:
 			_exit(127);
 		}
 		ASSERT_EQ(200, speechtest::Http("127.0.0.1", controlPort, "GET", "/status/general").status);
+		//Le port de streaming n'écoute qu'une fois son thread lancé : un flux
+		//ouvert avant serait refusé.
+		const int streaming = speechtest::Connect("127.0.0.1", streamingPort);
+		ASSERT_GE(streaming, 0);
+		close(streaming);
 	}
 
 	// Démarre la synthèse vers `port` et attend que le flux soit prêt.
