@@ -62,64 +62,55 @@ TEST(RtpHeader, UnPaquetSansCsrcNiExtensionEstLuNormalement)
 	EXPECT_EQ(0xDEADBEEFu, packet.GetSSRC());
 }
 
-// cc=15 réclame 60 octets de CSRC derrière l'en-tête fixe. Le datagramme n'en
-// porte aucun : la longueur du média deviendrait 12 - 72, soit ~4 Go.
-TEST(RtpHeader, UnCompteurDeCsrcMenteurNeProduitPasDeTailleNegative)
+// Chaque ligne annonce plus qu'elle ne porte. Accepté, le paquet calculerait
+// la longueur de son média par `taille - longueur d'en-tête`, sous zéro.
+TEST(RtpHeader, UnPaquetMenteurEstRejeteSansTailleAbsurde)
 {
-	std::vector<BYTE> pkt;
-	PushRtpHeader(pkt, false, 15);
+	struct Liar { const char* name; std::vector<BYTE> bytes; };
+	const Liar cases[] = {
+		{ "cc=15 : 60 octets de CSRC réclamés, aucun porté", [] {
+			std::vector<BYTE> p;
+			PushRtpHeader(p, false, 15);
+			return p; }() },
+		{ "X=1 sans la place d'un en-tête d'extension", [] {
+			std::vector<BYTE> p;
+			PushRtpHeader(p, true, 0);
+			return p; }() },
+		{ "extension de 1024 mots dans 20 octets", [] {
+			std::vector<BYTE> p;
+			PushRtpHeader(p, true, 0);
+			p.insert(p.end(), { 0xBE, 0xDE, 0x04, 0x00, 0, 0, 0, 0 });
+			return p; }() },
+		// Le tampon interne du paquet fait 1700 octets.
+		{ "datagramme de 4096 octets", [] {
+			std::vector<BYTE> p;
+			PushRtpHeader(p, false, 0);
+			p.resize(4096, 0x5A);
+			return p; }() },
+		{ "datagramme de 8 octets, plus court que l'en-tête fixe",
+			{ 0x80, 96, 0, 1, 0, 0, 0, 0 } },
+		{ "P=1, un bourrage de 7 octets dans 2 de charge", [] {
+			std::vector<BYTE> p;
+			PushRtpHeader(p, false, 0);
+			p[0] |= 0x20;
+			p.insert(p.end(), { 0xAA, 0x07 });
+			return p; }() },
+		{ "P=1, un compte de bourrage nul", [] {
+			std::vector<BYTE> p;
+			PushRtpHeader(p, false, 0);
+			p[0] |= 0x20;
+			p.insert(p.end(), { 0xAA, 0x00 });
+			return p; }() },
+	};
 
-	RTPTimedPacket packet(MediaFrame::Video, pkt.data(), pkt.size());
-	EXPECT_FALSE(packet.IsValid());
-	EXPECT_EQ(0u, packet.GetMediaLength());
-}
-
-// X=1 sans la place du moindre en-tête d'extension.
-TEST(RtpHeader, UneExtensionAnnonceeSansEnTeteEstRejetee)
-{
-	std::vector<BYTE> pkt;
-	PushRtpHeader(pkt, true, 0);
-
-	RTPTimedPacket packet(MediaFrame::Video, pkt.data(), pkt.size());
-	EXPECT_FALSE(packet.IsValid());
-	EXPECT_EQ(0u, packet.GetMediaLength());
-}
-
-// L'extension annonce 1024 mots (4 Ko) dans un datagramme de 20 octets.
-TEST(RtpHeader, UneLongueurDExtensionMensongereEstRejetee)
-{
-	std::vector<BYTE> pkt;
-	PushRtpHeader(pkt, true, 0);
-	pkt.push_back(0xBE); pkt.push_back(0xDE); //profil « one byte header »
-	pkt.push_back(0x04); pkt.push_back(0x00); //1024 mots annoncés
-	pkt.push_back(0x00); pkt.push_back(0x00); pkt.push_back(0x00); pkt.push_back(0x00);
-
-	RTPTimedPacket packet(MediaFrame::Video, pkt.data(), pkt.size());
-	EXPECT_FALSE(packet.IsValid());
-	EXPECT_EQ(0u, packet.GetMediaLength());
-}
-
-// Le tampon interne du paquet fait 1700 octets : un datagramme plus grand ne
-// doit pas y être copié.
-TEST(RtpHeader, UnDatagrammePlusGrandQueLeTamponEstRejete)
-{
-	std::vector<BYTE> pkt;
-	PushRtpHeader(pkt, false, 0);
-	pkt.resize(4096, 0x5A);
-
-	RTPTimedPacket packet(MediaFrame::Video, pkt.data(), pkt.size());
-	EXPECT_FALSE(packet.IsValid());
-	EXPECT_EQ(0u, packet.GetMediaLength());
-}
-
-// Un paquet trop court pour l'en-tête fixe lui-même.
-TEST(RtpHeader, UnDatagrammePlusCourtQueLEnTeteEstRejete)
-{
-	BYTE data[8] = { 0x80, 96, 0, 1, 0, 0, 0, 0 };
-
-	RTPTimedPacket packet(MediaFrame::Video, data, sizeof(data));
-	EXPECT_FALSE(packet.IsValid());
-	EXPECT_EQ(0u, packet.GetMediaLength());
+	for (const Liar& c : cases)
+	{
+		SCOPED_TRACE(c.name);
+		std::vector<BYTE> bytes = c.bytes;
+		RTPTimedPacket packet(MediaFrame::Video, bytes.data(), bytes.size());
+		EXPECT_FALSE(packet.IsValid());
+		EXPECT_EQ(0u, packet.GetMediaLength());
+	}
 }
 
 // ---------------------------------------------------------------------------
@@ -159,29 +150,6 @@ TEST(RtpHeader, UnPaquetDeBourrageSeulEstValideEtVide)
 	RTPTimedPacket packet(MediaFrame::Video, pkt.data(), pkt.size());
 	ASSERT_TRUE(packet.IsValid());
 	EXPECT_EQ(0u, packet.GetMediaLength());
-}
-
-// P=1 avec un compte qui déborde la charge utile, ou un compte nul : rejet.
-TEST(RtpHeader, UnBourrageMenteurInvalideLePaquet)
-{
-	std::vector<BYTE> gros;
-	PushRtpHeader(gros, false, 0);
-	gros[0] |= 0x20;
-	gros.push_back(0xAA);
-	gros.push_back(0x07);                     //7 > 2 octets de charge
-
-	RTPTimedPacket packet(MediaFrame::Video, gros.data(), gros.size());
-	EXPECT_FALSE(packet.IsValid());
-	EXPECT_EQ(0u, packet.GetMediaLength());
-
-	std::vector<BYTE> nul;
-	PushRtpHeader(nul, false, 0);
-	nul[0] |= 0x20;
-	nul.push_back(0xAA);
-	nul.push_back(0x00);                      //P=1 mais compte 0 : malformé
-
-	RTPTimedPacket zero(MediaFrame::Video, nul.data(), nul.size());
-	EXPECT_FALSE(zero.IsValid());
 }
 
 // ---------------------------------------------------------------------------

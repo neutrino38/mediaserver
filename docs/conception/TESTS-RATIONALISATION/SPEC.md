@@ -373,8 +373,8 @@ Décision du mainteneur (2026-09-12) : corriger. État :
 
 | Où | Quoi | État |
 |---|---|---|
-| `rembthrottler.h` `OnEstimateChanged` | sous plafond externe qui borne, une hausse franche de la mesure locale réémettait un TMMBR de valeur identique | corrigé ; en dialecte collant une annonce identique ne part pas, la mesure est retenue pour la levée du plafond. Test `EnTMMBRUneHausseLocaleSousPlafondNeReditPasLePlafond` |
-| `rembthrottler.h` `RaiseIsInformative` | comparait le débit du pair à la mesure locale, pas à la valeur annoncée | corrigé ; comparaison à `lastAnnounced`. Test `UneHausseDuPlafondQueLePairDepasseDejaNEmetPas` |
+| `rembthrottler.h` `OnEstimateChanged` | sous plafond externe qui borne, une hausse franche de la mesure locale réémettait un TMMBR de valeur identique | corrigé ; en dialecte collant une annonce identique ne part pas, la mesure est retenue pour la levée du plafond. Ligne « TMMBR, hausse locale franche sous un plafond qui borne » de `RateControlThrottler.ChaqueCaseDeLaMatriceDecide` |
+| `rembthrottler.h` `RaiseIsInformative` | comparait le débit du pair à la mesure locale, pas à la valeur annoncée | corrigé ; comparaison à `lastAnnounced`. Ligne « TMMBR, plafond relevé, pair au-delà de l'annonce » de la même table |
 | `rtpsession.cpp` (réception DTLS) | un ClientHello reçu avant `SetRemoteCryptoDTLS` était jeté, le pair retransmettait à 1 s | corrigé ; le datagramme est gardé et rejoué après `dtls.Init()`. Preuve : les tests data channel qui négocient l'actif avant le passif passent de ~1 s à ~60 ms sans changer les fixtures |
 | `rtpsession.cpp` `SetRemotePort` | l'observation périmée brûlait le one-shot après re-INVITE | corrigé ; observation oubliée avec la réouverture du droit. Test inversé et renommé `AMovedPeerIsFollowedEvenWhenSendingContinues`. Le changement de port seul (`PortOnlyMappingChangeIsNotFollowed`) reste caractérisé, décision du mainteneur |
 | `amf.cpp` | `AMFNumber::GetNumber()` rendait 2^-1023 pour zéro | corrigé ; test `Amf.NumberZeroRoundTrip` (deux signes) |
@@ -437,6 +437,27 @@ le rapport gain/risque.
      la conversion `wstring` ↔ UTF-8 du mixeur.
 6. **Tables de cas** : amortisseur de débit (§3.1) d'abord, avec les six cas
    manquants ajoutés ; puis détecteur (§3.2), RTCP, en-tête RTP, VP8.
+   **Amortisseur fait** : les 24 tests de `RateControlThrottler` deviennent
+   une table de 40 cases (`ChaqueCaseDeLaMatriceDecide`) et les trois
+   scénarios ci-dessus. Les cases nouvelles : REMB, plafond qui ne mord pas
+   après la période (émet la mesure) ; plafond avant toute annonce, dans les
+   deux dialectes (émet le plafond) ; levée du plafond en TMMBR (émet la
+   mesure) ; frontière de tolérance du pair (105 % émet, 106 % non). Les deux
+   défauts du tableau ci-dessus y sont deux lignes ordinaires.
+   **Détecteur fait** : un seul nourrisseur par phases (`DetectorScenario` :
+   régulier, à-coup, dérive, gigue, GOP, pertes) remplace les quatre helpers.
+   Quinze tests deviennent `RateControlDetector.ChaqueScenarioRendSonVerdict`
+   (14 scénarios). Les deux doublons de pertes sont retirés. Les trois
+   invariants de Kalman et `UneGigueNAffaissePasLEstimation` restent à part.
+   La région n'a plus d'effet sur le seuil : les lignes BelowMax et NearMax
+   exigent toutes deux zéro épisode, plus fort que l'égalité d'avant. Le
+   critère RTT reste sans test direct.
+   **RTCP fait** : les 14 paquets menteurs sont une table
+   (`RtcpHardening.AucunPaquetMenteurNeFaitLireHorsDuDatagramme`), chaque
+   ligne jouée derrière la page de garde. **En-tête RTP fait** : les 7 rejets,
+   bourrages menteurs compris, sont une table
+   (`RtpHeader.UnPaquetMenteurEstRejeteSansTailleAbsurde`). **VP8 non fait** :
+   ses tests sont dans le sous-module libmedikit.
 7. **Crochets de production** (§2.3, §2.4) : horloge injectable JSR-309, grâce
    en millisecondes, tick du mixeur texte, délais STUN, lecture MP4 sans
    cadencement. À faire après le reste : chacun est une modification de

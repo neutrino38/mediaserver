@@ -303,49 +303,6 @@ TEST(RateControlEstimator, UneCoupureDePlusDe5sNeFaitPasChuterLAnnonce)
 // Suite RateControlDetector — le détecteur par flux, au niveau RemoteRateControl.
 // ---------------------------------------------------------------------------
 
-// §3.4 e — une file d'attente qui se remplit (chaque image arrive 2 ms plus
-// tard que sa cadence média) doit être détectée comme surutilisation.
-// HISTORIQUE (lot 0) : le code de 2013 ne la voyait JAMAIS — il passait au
-// filtre curDelta−prevDelta, la dérivée SECONDE du délai, nulle pour une
-// dérive linéaire dès la 3e image ; seule une accélération était visible.
-// Le lot 1 passe curDelta lui-même (la première différence, comme le témoin).
-TEST(RateControlDetector, UneDeriveDeDelaiConstanteEstDetectee)
-{
-	RemoteRateControl ctrl;
-	QWORD time = 100000, ts = 100000;
-	for (int i = 0; i < 400; ++i)
-	{
-		time += kFrameMs + 2;	// arrivée : 35 ms
-		ts   += kFrameMs;	// média  : 33 ms → la file se remplit
-		ctrl.Update(time, ts, 1000, /*mark=*/true);
-	}
-	EXPECT_EQ(RemoteRateControl::OverUsing, ctrl.GetUsage());
-}
-
-// Quand la dérive cesse, le détecteur doit revenir au calme — un détecteur
-// figé en OverUsing (ou en Normal, §3.2) est un détecteur mort.
-TEST(RateControlDetector, LeCalmeRevientApresLaCongestion)
-{
-	RemoteRateControl ctrl;
-	QWORD time = 100000, ts = 100000;
-	for (int i = 0; i < 400; ++i)
-	{
-		time += kFrameMs + 2;
-		ts   += kFrameMs;
-		ctrl.Update(time, ts, 1000, true);
-	}
-	ASSERT_EQ(RemoteRateControl::OverUsing, ctrl.GetUsage()) << "prérequis : congestion vue";
-
-	// La file cesse de croître : cadence redevenue nominale.
-	for (int i = 0; i < 400; ++i)
-	{
-		time += kFrameMs;
-		ts   += kFrameMs;
-		ctrl.Update(time, ts, 1000, true);
-	}
-	EXPECT_NE(RemoteRateControl::OverUsing, ctrl.GetUsage());
-}
-
 // §3.2 + §3.4 b — le facteur d'oubli est exponentié par une DIFFÉRENCE DE
 // TAILLES signée (pow(1-alpha, deltaSize·30/1000)) : une image P après une
 // grosse I rend varNoise négative, puis sqrt(varNoise) NaN, et le détecteur
@@ -420,130 +377,125 @@ TEST(RateControlDetector, LaCovarianceResteSemiDefiniePositive)
 	}
 }
 
-// §3.3 — le critère de perte comparait deux fenêtres dans des unités
-// différentes (lostCalc en µs réelles via getTime(), packetCalc en ms de
-// flux) : le ratio était gonflé au point que quelques pertes isolées valaient
-// congestion (mesure lot 0 : bascule au 5e rapport d'UNE perte). Depuis le
-// lot 1, UpdateLost reçoit l'horloge de l'appelant et les fenêtres sont
-// alignées sur 1 s. Contrat : un flux réaliste (10 paquets/image, 300 pkt/s)
-// perdant 1 paquet par seconde (0,3 %) n'est pas une congestion (seuil 2,5 %).
-TEST(RateControlDetector, QuelquesPertesRaresNeSontPasUneCongestion)
-{
-	RemoteRateControl ctrl;
-	QWORD time = 100000, ts = 100000;
-	for (int i = 0; i < 300; ++i)
-	{
-		time += kFrameMs;
-		ts   += kFrameMs;
-		// Une image = 10 paquets (le cas vidéo réel), bit marqueur sur le dernier
-		for (int p = 0; p < 10; ++p)
-			ctrl.Update(time, ts, 100, /*mark=*/p == 9);
-		// Un rapport d'une perte toutes les ~1,65 s (tous les 50 images)
-		if (i % 50 == 49)
-			ctrl.UpdateLost(1, time);
-	}
-	EXPECT_NE(RemoteRateControl::OverUsing, ctrl.GetUsage())
-		<< "6 pertes isolées sur ~3000 paquets déclarées congestion (§3.3)";
-}
-
 // ─────────────────────────────────────────────────────────────────────────────
 // LOT 2 — l'amortisseur du feedback sortant (RembThrottler) et le paquet REMB.
 //
-// L'amortisseur est pur : horloge donnée par l'appelant, aucune émission. Les
-// tests énoncent la règle du témoin — une baisse part tout de suite, une hausse
-// attend 200 ms, un plafond externe compose par min().
+// L'amortisseur est une fonction de décision pure : horloge donnée par
+// l'appelant, aucune émission. Ses entrées forment une matrice (dialecte ×
+// source × variation × temps × congestion × débit du pair × plafond externe) ;
+// chaque ligne de la table ci-dessous en est une case. Le pourquoi de chaque
+// règle, avec ses mesures datées, est dans rembthrottler.h.
 // ─────────────────────────────────────────────────────────────────────────────
 
-// La toute première estimation part sans attendre : rien n'a encore été dit au
-// pair, et le retenir 200 ms retarderait l'ouverture de la boucle.
-TEST(RateControlThrottler, LaPremiereAnnoncePartTOutDeSuite)
+// Un appel à l'amortisseur : mesure locale, plafond externe, ou débit du pair.
+struct ThrottlerStep
 {
-	RembThrottler throttler;
-	DWORD out = 0;
+	enum Kind { Estimate, Cap, Peer } kind;
+	DWORD bitrate;
+	QWORD now;
+	bool congestion;
+};
 
-	EXPECT_TRUE(throttler.OnEstimateChanged(500000, 0, out));
-	EXPECT_EQ(500000u, out);
+ThrottlerStep Estimate(DWORD bitrate, QWORD now, bool congestion = true)
+{
+	return { ThrottlerStep::Estimate, bitrate, now, congestion };
+}
+ThrottlerStep Cap(DWORD bitrate, QWORD now)	{ return { ThrottlerStep::Cap, bitrate, now, true }; }
+ThrottlerStep Peer(DWORD bitrate)		{ return { ThrottlerStep::Peer, bitrate, 0, true }; }
+
+bool Apply(RembThrottler& throttler, const ThrottlerStep& step, DWORD& out)
+{
+	switch (step.kind)
+	{
+		case ThrottlerStep::Estimate:
+			return throttler.OnEstimateChanged(step.bitrate, step.now, out, step.congestion);
+		case ThrottlerStep::Cap:
+			return throttler.SetMaxBitrate(step.bitrate, step.now, out);
+		case ThrottlerStep::Peer:
+			throttler.SetPeerBitrate(step.bitrate);
+			return false;
+	}
+	return false;
 }
 
-// Une hausse est une bonne nouvelle : elle peut attendre la période. C'est tout
-// l'objet de l'amortisseur — ne pas émettre un paquet RTCP par soubresaut de
-// l'estimateur.
-TEST(RateControlThrottler, UneHausseAttendLaPeriode)
+const RembThrottler::Policy REMB  = RembThrottler::RembPolicy;
+const RembThrottler::Policy TMMBR = RembThrottler::TmmbrPolicy;
+const DWORD Silent = 0;	// « n'émet pas »
+
+struct ThrottlerCase
 {
-	RembThrottler throttler;
-	DWORD out = 0;
+	const char* cell;
+	RembThrottler::Policy policy;
+	std::vector<ThrottlerStep> given;	// résultats ignorés
+	ThrottlerStep when;
+	DWORD announced;			// Silent, ou la valeur émise
+};
 
-	ASSERT_TRUE(throttler.OnEstimateChanged(500000, 1000, out));
+const ThrottlerCase kThrottlerCases[] = {
+	// ── REMB : une baisse franche (> 3 %) part, le reste attend 200 ms ────────
+	{ "REMB, première annonce",                          REMB,  {}, Estimate(500000, 0), 500000 },
+	{ "REMB, hausse dans la période",                     REMB,  { Estimate(500000, 1000) }, Estimate(600000, 1100), Silent },
+	{ "REMB, hausse après la période",                    REMB,  { Estimate(500000, 1000) }, Estimate(600000, 1201), 600000 },
+	{ "REMB, baisse franche (-40 %) dans la période",     REMB,  { Estimate(500000, 1000) }, Estimate(300000, 1010), 300000 },
+	{ "REMB, baisse franche (-5 %) dans la période",      REMB,  { Estimate(1000000, 1000) }, Estimate(950000, 1010), 950000 },
+	{ "REMB, baisse dans le bruit (-1 %)",                REMB,  { Estimate(1000000, 1000) }, Estimate(990000, 1100), Silent },
+	{ "REMB, baisse dans le bruit après la période",      REMB,  { Estimate(1000000, 1000) }, Estimate(960000, 1211), 960000 },
+	{ "REMB, baisse sans congestion dans la période",     REMB,  { Estimate(2000000, 1000) }, Estimate(1000000, 1050, false), Silent },
+	{ "REMB, baisse sans congestion après la période",    REMB,  { Estimate(2000000, 1000) }, Estimate(1000000, 1250, false), 1000000 },
+	// ── REMB, plafond externe : composé par min() ─────────────────────────────
+	{ "REMB, plafond qui mord",                           REMB,  { Estimate(2000000, 1000) }, Cap(800000, 1010), 800000 },
+	{ "REMB, mesure au-dessus du plafond",                REMB,  { Estimate(2000000, 1000), Cap(800000, 1010) }, Estimate(2000000, 1300), 800000 },
+	{ "REMB, plafond qui ne mord pas, dans la période",   REMB,  { Estimate(500000, 1000) }, Cap(900000, 1050), Silent },
+	{ "REMB, plafond qui ne mord pas, après la période",  REMB,  { Estimate(500000, 1000) }, Cap(900000, 1300), 500000 },
+	{ "REMB, plafond avant toute annonce",                REMB,  {}, Cap(800000, 1000), 800000 },
+	{ "REMB, levée du plafond",                           REMB,  { Estimate(2000000, 1000), Cap(800000, 1010) }, Cap(RembThrottler::NoLimit, 1300), 2000000 },
+	// ── TMMBR : pas de période ; hausse franche à 20 %, baisse franche à 10 % ─
+	{ "TMMBR, bruit +4,4 % une minute plus tard",         TMMBR, { Estimate(4500000, 1000) }, Estimate(4700000, 61000), Silent },
+	{ "TMMBR, bruit -4,7 % une minute plus tard",         TMMBR, { Estimate(4500000, 1000) }, Estimate(4290000, 61000), Silent },
+	{ "TMMBR, hausse de 19 % dix secondes plus tard",     TMMBR, { Estimate(1000000, 1000) }, Estimate(1190000, 12000), Silent },
+	{ "TMMBR, hausse franche (+20 %)",                    TMMBR, { Estimate(1000000, 1000) }, Estimate(1200000, 12100), 1200000 },
+	{ "TMMBR, baisse dans le bruit (-5 %)",               TMMBR, { Estimate(1000000, 1000) }, Estimate(950000, 9000), Silent },
+	{ "TMMBR, baisse franche (-10 %)",                    TMMBR, { Estimate(1000000, 1000) }, Estimate(900000, 9100), 900000 },
+	{ "TMMBR, baisse d'un pas d'AIMD (-15 %)",            TMMBR, { Estimate(1000000, 1000) }, Estimate(850000, 1200), 850000 },
+	{ "TMMBR, baisse sans congestion",                    TMMBR, { Estimate(2291280, 1000) }, Estimate(211060, 2026, false), Silent },
+	{ "TMMBR, baisse de congestion",                      TMMBR, { Estimate(2291280, 1000) }, Estimate(1500000, 2026), 1500000 },
+	// ── TMMBR, débit du pair : une hausse qu'il dépasse déjà n'apprend rien ───
+	{ "TMMBR, hausse franche, pair inconnu",              TMMBR, { Estimate(2213936, 1000) }, Estimate(2784745, 6000), 2784745 },
+	{ "TMMBR, hausse franche, pair au-delà",              TMMBR, { Estimate(2213936, 1000), Peer(2462000) }, Estimate(2784745, 6000), Silent },
+	{ "TMMBR, hausse de 53 %, pair au-delà",              TMMBR, { Estimate(2213936, 1000), Peer(2462000) }, Estimate(3384364, 12000), Silent },
+	{ "TMMBR, hausse franche, pair qui respecte",         TMMBR, { Estimate(500000, 1000), Peer(500000) }, Estimate(1000000, 6000), 1000000 },
+	{ "TMMBR, hausse franche, pair à 105 % de l'annonce", TMMBR, { Estimate(500000, 1000), Peer(525000) }, Estimate(1000000, 6000), 1000000 },
+	{ "TMMBR, hausse franche, pair à 106 % de l'annonce", TMMBR, { Estimate(500000, 1000), Peer(530000) }, Estimate(1000000, 6000), Silent },
+	{ "TMMBR, baisse franche, pair au-delà",              TMMBR, { Estimate(2213936, 1000), Peer(2462000) }, Estimate(800000, 6000), 800000 },
+	// ── TMMBR, plafond externe : comparé à ce qui a été ANNONCÉ ───────────────
+	{ "TMMBR, plafond avant toute annonce",               TMMBR, {}, Cap(800000, 1000), 800000 },
+	{ "TMMBR, plafond +5 % une minute plus tard",         TMMBR, { Estimate(2000000, 1000), Cap(500000, 1010) }, Cap(525000, 60000), Silent },
+	{ "TMMBR, plafond relevé de 40 %",                    TMMBR, { Estimate(2000000, 1000), Cap(500000, 1010) }, Cap(700000, 61000), 700000 },
+	{ "TMMBR, plafond baissé de 15 %",                    TMMBR, { Estimate(2000000, 1000), Cap(700000, 1010) }, Cap(595000, 1100), 595000 },
+	{ "TMMBR, plafond relevé, pair au-delà de l'annonce", TMMBR, { Estimate(2000000, 1000), Cap(500000, 1010), Peer(800000) }, Cap(700000, 5000), Silent },
+	{ "TMMBR, plafond relevé, pair qui respecte",         TMMBR, { Estimate(2000000, 1000), Cap(500000, 1010), Peer(500000) }, Cap(700000, 5000), 700000 },
+	{ "TMMBR, hausse locale franche sous un plafond qui borne", TMMBR, { Estimate(2000000, 1000), Cap(500000, 1010) }, Estimate(2600000, 5000), Silent },
+	{ "TMMBR, levée du plafond",                          TMMBR, { Estimate(2000000, 1000), Cap(500000, 1010) }, Cap(RembThrottler::NoLimit, 5000), 2000000 },
+	{ "TMMBR, levée : la mesure retenue sous le plafond", TMMBR, { Estimate(2000000, 1000), Cap(500000, 1010), Estimate(2600000, 5000) }, Cap(RembThrottler::NoLimit, 6000), 2600000 },
+};
 
-	EXPECT_FALSE(throttler.OnEstimateChanged(600000, 1100, out))
-		<< "hausse annoncée avant les 200 ms de la période";
-	EXPECT_TRUE(throttler.OnEstimateChanged(600000, 1201, out));
-	EXPECT_EQ(600000u, out);
-}
-
-// Une baisse franche est le message urgent : le lien sature, le pair doit
-// ralentir maintenant, pas dans 200 ms.
-TEST(RateControlThrottler, UneBaisseFranchePartImmediatement)
+TEST(RateControlThrottler, ChaqueCaseDeLaMatriceDecide)
 {
-	RembThrottler throttler;
-	DWORD out = 0;
+	for (const ThrottlerCase& c : kThrottlerCases)
+	{
+		SCOPED_TRACE(c.cell);
+		RembThrottler throttler;
+		throttler.SetPolicy(c.policy);
+		DWORD out = 0;
+		for (const ThrottlerStep& step : c.given)
+			Apply(throttler, step, out);
 
-	ASSERT_TRUE(throttler.OnEstimateChanged(500000, 1000, out));
-
-	EXPECT_TRUE(throttler.OnEstimateChanged(300000, 1010, out))
-		<< "baisse de 40 % retenue par la période";
-	EXPECT_EQ(300000u, out);
-}
-
-// Le seuil de 3 % sépare la baisse d'un bruit de mesure : sous le seuil, on
-// attend la période comme pour une hausse.
-TEST(RateControlThrottler, UneBaisseDansLeBruitAttendLaPeriode)
-{
-	RembThrottler throttler;
-	DWORD out = 0;
-
-	ASSERT_TRUE(throttler.OnEstimateChanged(1000000, 1000, out));
-
-	// -1 % : 990000 * 1,03 = 1 019 700 > 1 000 000, donc retenu.
-	EXPECT_FALSE(throttler.OnEstimateChanged(990000, 1100, out));
-	// -5 % : 950000 * 1,03 = 978 500 < 1 000 000, donc immédiat.
-	EXPECT_TRUE(throttler.OnEstimateChanged(950000, 1110, out));
-	EXPECT_EQ(950000u, out);
-}
-
-// Le plafond venu de l'autre patte (lot 5) compose par min() : on annonce le
-// plus contraint des deux, jamais la mesure locale seule.
-TEST(RateControlThrottler, LePlafondExterneComposeParMin)
-{
-	RembThrottler throttler;
-	DWORD out = 0;
-
-	ASSERT_TRUE(throttler.OnEstimateChanged(2000000, 1000, out));
-	ASSERT_EQ(2000000u, out);
-
-	// Le plafond mord : il part tout de suite.
-	EXPECT_TRUE(throttler.SetMaxBitrate(800000, 1010, out));
-	EXPECT_EQ(800000u, out);
-
-	// Et il continue de mordre sur les estimations suivantes.
-	ASSERT_TRUE(throttler.OnEstimateChanged(2000000, 1300, out));
-	EXPECT_EQ(800000u, out) << "l'estimation locale a ignoré le plafond externe";
-
-	// La mesure locale reste la mesure locale : c'est elle qui est mémorisée,
-	// pas la composition — sinon la levée du plafond ne rendrait rien.
-	EXPECT_EQ(2000000u, throttler.GetLastSent());
-}
-
-// Un plafond qui ne mord pas et qui arrive dans la période n'a rien à dire au
-// pair : pas de paquet.
-TEST(RateControlThrottler, UnPlafondQuiNeMordPasNEmetRien)
-{
-	RembThrottler throttler;
-	DWORD out = 0;
-
-	ASSERT_TRUE(throttler.OnEstimateChanged(500000, 1000, out));
-
-	EXPECT_FALSE(throttler.SetMaxBitrate(900000, 1050, out));
+		out = 0;
+		const bool sent = Apply(throttler, c.when, out);
+		EXPECT_EQ(c.announced != Silent, sent);
+		if (sent)
+			EXPECT_EQ(c.announced, out);
+	}
 }
 
 // Le plafond ne s'oublie pas quand la mesure locale passe en dessous puis
@@ -596,264 +548,6 @@ TEST(RateControlThrottler, UnPlafondIdentiqueNeRepartPasEnTMMBR)
 	EXPECT_EQ(108712u, throttler.GetLastAnnounced());
 }
 
-// Le plafond obéit à la même asymétrie que la mesure : une baisse franche part
-// tout de suite, une hausse doit être un pas franc, le bruit ne part jamais.
-TEST(RateControlThrottler, EnTMMBRLePlafondSuitLaMemeAsymetrieQueLaMesure)
-{
-	RembThrottler throttler;
-	throttler.SetPolicy(RembThrottler::TmmbrPolicy);
-	DWORD out = 0;
-
-	ASSERT_TRUE(throttler.OnEstimateChanged(2000000, 1000, out));
-	ASSERT_TRUE(throttler.SetMaxBitrate(500000, 1010, out));
-	ASSERT_EQ(500000u, out);
-
-	// +5 % : dans le bruit. Rien ne part, même longtemps après — le TMMBR est
-	// collant, il n'y a pas de période en dialecte TMMBR.
-	EXPECT_FALSE(throttler.SetMaxBitrate(525000, 60000, out));
-
-	// +40 % : pas franc, ça part.
-	ASSERT_TRUE(throttler.SetMaxBitrate(700000, 61000, out));
-	EXPECT_EQ(700000u, out);
-
-	// -15 % : baisse franche, immédiate.
-	ASSERT_TRUE(throttler.SetMaxBitrate(595000, 61100, out));
-	EXPECT_EQ(595000u, out);
-}
-
-// ─── Politique du dialecte TMMBR (mesures alice_bob_1 2026-08-22, §7.9 2026-08-30) ──
-// Linphone détruit et recrée son encodeur VP8 à CHAQUE TMMBR de valeur différente
-// (msvideoqualitycontroller.c → vp8.c enc_set_configuration) : une trame clé par
-// annonce. Le TMMBR est collant (RFC 5104), donc aucune raison de redire une valeur
-// voisine, jamais : seul un pas franc de hausse part, et une baisse n'est franche
-// qu'à 10 % (un pas d'AIMD vaut 15 %, le bruit du plafond glissant 3 %).
-
-TEST(RateControlThrottler, EnDialecteTMMBRLeBruitNEmetJamais)
-{
-	RembThrottler throttler;
-	throttler.SetPolicy(RembThrottler::TmmbrPolicy);
-	DWORD out = 0;
-
-	ASSERT_TRUE(throttler.OnEstimateChanged(4500000, 1000, out));
-
-	// 60 s d'estimations qui oscillent de ±5 % autour de 4,5 Mb/s, une par
-	// seconde : c'est le régime mesuré le 2026-08-30 (pair auto-limité, plafond
-	// à 1,5 x l'entrant). Avec la période de 5 s, une annonce partait toutes les
-	// 5 s et Linphone produisait une trame clé toutes les 2,6 s.
-	const DWORD values[] = { 4600000, 4400000, 4550000, 4290000, 4700000, 4450000 };
-	for (int i = 0; i < 60; i++)
-		EXPECT_FALSE(throttler.OnEstimateChanged(values[i % 6], 2000 + i * 1000, out))
-			<< "annonce partie à t=" << 2000 + i * 1000 << " pour " << values[i % 6];
-}
-
-TEST(RateControlThrottler, EnDialecteTMMBRSeulUnPasFrancDeHaussePart)
-{
-	RembThrottler throttler;
-	throttler.SetPolicy(RembThrottler::TmmbrPolicy);
-	DWORD out = 0;
-
-	ASSERT_TRUE(throttler.OnEstimateChanged(1000000, 1000, out));
-
-	// +19 % : sous le pas franc, ne part pas — même après 10 s.
-	EXPECT_FALSE(throttler.OnEstimateChanged(1190000, 2000, out));
-	EXPECT_FALSE(throttler.OnEstimateChanged(1190000, 12000, out))
-		<< "le temps seul a fait partir une hausse en TMMBR";
-	// +20 % : part sans attendre.
-	EXPECT_TRUE(throttler.OnEstimateChanged(1200000, 12100, out));
-	EXPECT_EQ(1200000u, out);
-}
-
-TEST(RateControlThrottler, EnDialecteTMMBRUneBaisseDansLeBruitNEmetPas)
-{
-	RembThrottler throttler;
-	throttler.SetPolicy(RembThrottler::TmmbrPolicy);
-	DWORD out = 0;
-
-	ASSERT_TRUE(throttler.OnEstimateChanged(1000000, 1000, out));
-
-	// -5 % : bruit du plafond glissant, pas une congestion.
-	EXPECT_FALSE(throttler.OnEstimateChanged(950000, 1200, out));
-	EXPECT_FALSE(throttler.OnEstimateChanged(950000, 9000, out));
-	// -10 % : franche, part tout de suite.
-	EXPECT_TRUE(throttler.OnEstimateChanged(900000, 9100, out));
-	EXPECT_EQ(900000u, out);
-}
-
-TEST(RateControlThrottler, EnDialecteTMMBRUneBaisseFranchePartToujoursImmediatement)
-{
-	RembThrottler throttler;
-	throttler.SetPolicy(RembThrottler::TmmbrPolicy);
-	DWORD out = 0;
-
-	ASSERT_TRUE(throttler.OnEstimateChanged(1000000, 1000, out));
-
-	EXPECT_TRUE(throttler.OnEstimateChanged(850000, 1200, out))
-		<< "une baisse de 15 % (un pas d'AIMD) retenue";
-	EXPECT_EQ(850000u, out);
-}
-
-// Le dialecte REMB garde ses seuils : une baisse de 5 % part, une hausse attend
-// 200 ms puis part. Chrome attend des annonces périodiques et n'a pas le défaut
-// de Linphone.
-// ─── La hausse inerte (mesure du 2026-09-02) ────────────────────────────────
-// Appel SANS dégradation : 6 TMMBR en 6 min, dont 4 annonçaient PLUS que le
-// débit réellement reçu du pair. Chacune a fait basculer la définition de la
-// source entre VGA et 720p, 0,03 à 0,94 s après l'envoi. Quand le pair dépasse
-// déjà la limite annoncée, c'est sa propre négociation qui le borne : monter le
-// plafond ne change rien à ce qu'il émet, et ne lui coûte qu'un repiochage.
-
-TEST(RateControlThrottler, UneHausseQueLePairDepasseDejaNEmetPas)
-{
-	RembThrottler throttler;
-	throttler.SetPolicy(RembThrottler::TmmbrPolicy);
-	DWORD out = 0;
-
-	// Première annonce : 2,21 Mb/s, comme la séance.
-	ASSERT_TRUE(throttler.OnEstimateChanged(2213936, 1000, out));
-
-	// Le pair produit 2,46 Mb/s : il dépasse ce qu'on lui a annoncé, donc notre
-	// limite ne le borne pas.
-	throttler.SetPeerBitrate(2462000);
-
-	// Un pas franc de hausse (+26 %) qui, sans le garde, serait parti.
-	EXPECT_FALSE(throttler.OnEstimateChanged(2784745, 6000, out))
-		<< "hausse inerte : le pair est deja au-dela";
-	EXPECT_FALSE(throttler.OnEstimateChanged(3384364, 12000, out))
-		<< "et elle reste inerte plus haut encore";
-}
-
-// Le garde ne doit pas créer de cliquet : quand le pair RESPECTE la limite, la
-// lever est justement ce qui le libère.
-TEST(RateControlThrottler, UneHausseQuiLibereLePairPartToujours)
-{
-	RembThrottler throttler;
-	throttler.SetPolicy(RembThrottler::TmmbrPolicy);
-	DWORD out = 0;
-
-	ASSERT_TRUE(throttler.OnEstimateChanged(500000, 1000, out));
-
-	// Le pair s'y tient : c'est NOTRE limite qui le borne.
-	throttler.SetPeerBitrate(500000);
-
-	ASSERT_TRUE(throttler.OnEstimateChanged(1000000, 6000, out))
-		<< "sans cela, le pair resterait enferme a 500 kb/s";
-	EXPECT_EQ(1000000u, out);
-}
-
-// Sans mesure du pair, on ne filtre rien : le garde ne doit pas changer le
-// comportement là où il n'a pas d'information.
-TEST(RateControlThrottler, SansMesureDuPairLaHaussePartCommeAvant)
-{
-	RembThrottler throttler;
-	throttler.SetPolicy(RembThrottler::TmmbrPolicy);
-	DWORD out = 0;
-
-	ASSERT_TRUE(throttler.OnEstimateChanged(2213936, 1000, out));
-	// SetPeerBitrate jamais appelé : aucune mesure.
-	EXPECT_TRUE(throttler.OnEstimateChanged(2784745, 6000, out));
-}
-
-// Une baisse franche reste urgente, même quand le pair dépasse la limite : elle
-// dit au pair de ralentir, c'est le message qui ne doit jamais être retenu.
-TEST(RateControlThrottler, UneBaisseFranchePartMemeQuandLePairDepasse)
-{
-	RembThrottler throttler;
-	throttler.SetPolicy(RembThrottler::TmmbrPolicy);
-	DWORD out = 0;
-
-	ASSERT_TRUE(throttler.OnEstimateChanged(2213936, 1000, out));
-	throttler.SetPeerBitrate(2462000);
-
-	ASSERT_TRUE(throttler.OnEstimateChanged(800000, 6000, out));
-	EXPECT_EQ(800000u, out);
-}
-
-// ─── Sous un plafond externe, ce qui compte est ce que le pair a ENTENDU ─────
-// Deux cas que la matrice de décision (dialecte × source × variation × pair ×
-// plafond) laissait vides, et qui se comportaient mal : le test de pas franc et
-// le garde « hausse informative » se jugeaient contre la MESURE locale, alors que
-// sous un plafond la valeur annoncée au pair est une autre.
-
-// La mesure locale monte d'un pas franc, mais le plafond borne toujours : la
-// valeur à annoncer est celle que le pair connaît déjà. En TMMBR, la redire lui
-// coûte une trame clé pour rien. La mesure est retenue quand même : c'est elle
-// que la levée du plafond doit rendre.
-TEST(RateControlThrottler, EnTMMBRUneHausseLocaleSousPlafondNeReditPasLePlafond)
-{
-	RembThrottler throttler;
-	throttler.SetPolicy(RembThrottler::TmmbrPolicy);
-	DWORD out = 0;
-
-	ASSERT_TRUE(throttler.OnEstimateChanged(2000000, 1000, out));
-	ASSERT_TRUE(throttler.SetMaxBitrate(500000, 1010, out));
-	ASSERT_EQ(500000u, out);
-
-	EXPECT_FALSE(throttler.OnEstimateChanged(2600000, 5000, out))
-		<< "un TMMBR de valeur identique au plafond deja annonce est reparti";
-	EXPECT_EQ(500000u, throttler.GetLastAnnounced());
-	EXPECT_EQ(2600000u, throttler.GetLastSent()) << "la mesure doit etre retenue";
-
-	// Levée du plafond : c'est la DERNIÈRE mesure qui part, pas celle d'avant.
-	ASSERT_TRUE(throttler.SetMaxBitrate(RembThrottler::NoLimit, 6000, out));
-	EXPECT_EQ(2600000u, out);
-}
-
-// Le pair émet au-dessus du plafond qu'on lui a annoncé (500 kb/s), mais sous
-// la mesure locale (2 Mb/s). C'est sa propre négociation qui le borne : relever
-// le plafond à 700 ne changera rien à ce qu'il émet, et ne doit pas partir.
-TEST(RateControlThrottler, UneHausseDuPlafondQueLePairDepasseDejaNEmetPas)
-{
-	RembThrottler throttler;
-	throttler.SetPolicy(RembThrottler::TmmbrPolicy);
-	DWORD out = 0;
-
-	ASSERT_TRUE(throttler.OnEstimateChanged(2000000, 1000, out));
-	ASSERT_TRUE(throttler.SetMaxBitrate(500000, 1010, out));
-	throttler.SetPeerBitrate(800000);
-
-	EXPECT_FALSE(throttler.SetMaxBitrate(700000, 5000, out))
-		<< "hausse inerte : le pair depasse deja la limite annoncee";
-
-	// Le pair se range sous la limite annoncée : la relever le libère, ça part.
-	throttler.SetPeerBitrate(500000);
-	ASSERT_TRUE(throttler.SetMaxBitrate(700000, 6000, out));
-	EXPECT_EQ(700000u, out);
-}
-
-// ─── La baisse qui n'est qu'un suivi (mesure du 2026-09-02) ───────────────────
-// L'estimation de réception suit l'entrant (plafond 1,5 x). Quand le pair
-// s'échauffe, elle s'effondre sur son débit d'échauffement SANS congestion.
-// Annoncer cet effondrement comme « urgent » enferme un pair obéissant : Alice
-// est passée en 320x240 à 08:17:35 et n'en est jamais ressortie.
-
-TEST(RateControlThrottler, UneBaisseSansCongestionNEstPasUrgente)
-{
-	RembThrottler throttler;
-	throttler.SetPolicy(RembThrottler::TmmbrPolicy);
-	DWORD out = 0;
-
-	// 2291 kb/s annoncés à l'échauffement (accumulateur gonflé par la trame clé).
-	ASSERT_TRUE(throttler.OnEstimateChanged(2291280, 1000, out));
-
-	// Une seconde plus tard le plafond glissant suit l'entrant à 134 kb/s :
-	// 1,5 x 134 + 10 = 211. État Increase, aucun OverUsing.
-	EXPECT_FALSE(throttler.OnEstimateChanged(211060, 2026, out, /*congestion=*/false))
-		<< "un suivi de l entrant n est pas un ordre de ralentir";
-}
-
-TEST(RateControlThrottler, UneBaisseDeCongestionResteUrgente)
-{
-	RembThrottler throttler;
-	throttler.SetPolicy(RembThrottler::TmmbrPolicy);
-	DWORD out = 0;
-
-	ASSERT_TRUE(throttler.OnEstimateChanged(2291280, 1000, out));
-
-	ASSERT_TRUE(throttler.OnEstimateChanged(1500000, 2026, out, /*congestion=*/true))
-		<< "le lien sature : le pair doit l apprendre tout de suite";
-	EXPECT_EQ(1500000u, out);
-}
-
 // Après un suivi non annoncé, la référence reste la dernière valeur ÉMISE : la
 // remontée du pair se juge contre elle, et part dès qu'elle la dépasse d'un pas.
 TEST(RateControlThrottler, ApresUnSuiviLaRemonteeSeJugeContreLaDerniereAnnonce)
@@ -871,32 +565,6 @@ TEST(RateControlThrottler, ApresUnSuiviLaRemonteeSeJugeContreLaDerniereAnnonce)
 	EXPECT_FALSE(throttler.OnEstimateChanged(2300000, 9000, out, false));
 	EXPECT_TRUE(throttler.OnEstimateChanged(2800000, 10000, out, false));
 	EXPECT_EQ(2800000u, out);
-}
-
-// En REMB il y a une période : un suivi part à la période comme n'importe quelle
-// variation, il perd seulement son passe-droit d'urgence.
-TEST(RateControlThrottler, EnREMBUnSuiviAttendLaPeriodeAuLieuDePartirToutDeSuite)
-{
-	RembThrottler throttler;	// RembPolicy par défaut
-	DWORD out = 0;
-
-	ASSERT_TRUE(throttler.OnEstimateChanged(2000000, 1000, out));
-	EXPECT_FALSE(throttler.OnEstimateChanged(1000000, 1050, out, false))
-		<< "dans la periode, sans congestion : on attend";
-	EXPECT_TRUE(throttler.OnEstimateChanged(1000000, 1250, out, false))
-		<< "la periode ecoulee, la variation part normalement";
-}
-
-TEST(RateControlThrottler, LeDialecteREMBGardeSesSeuils)
-{
-	RembThrottler throttler;
-	throttler.SetPolicy(RembThrottler::RembPolicy);
-	DWORD out = 0;
-
-	ASSERT_TRUE(throttler.OnEstimateChanged(1000000, 1000, out));
-	EXPECT_TRUE(throttler.OnEstimateChanged(950000, 1010, out));
-	EXPECT_FALSE(throttler.OnEstimateChanged(960000, 1100, out));
-	EXPECT_TRUE(throttler.OnEstimateChanged(960000, 1211, out));
 }
 
 // Le champ REMB annonce le NOMBRE de SSRC qu'il porte : la valeur était écrite
@@ -1069,148 +737,14 @@ TEST(RateControlEstimator, RemoveListenerAttendLaNotificationEnVol)
 }
 
 // ---------------------------------------------------------------------------
-// Suite RateControlThreshold — la garde du détecteur de délai : ce qui décide
-// qu'un dépassement de seuil est une congestion. Séance de mesure du
-// 2026-08-18 (annexe D) : la re-montée n'aboutit jamais parce que la montée est
-// INTERROMPUE par des OverUsing à mi-course, qui clouent l'estimation à son
-// maximum connu — 1210 kb/s annoncés pour 1804 kb/s réellement reçus.
-//
-// Le verdict ne s'observe PAS sur l'état final : un épisode dure quelques
-// images et l'hypothèse revient à Normal juste après. C'est le nombre
-// d'épisodes qui compte, relevé après chaque image.
-// ---------------------------------------------------------------------------
-
-// Compte les entrées en OverUsing d'un détecteur nourri image par image.
-class OveruseCounter
-{
-public:
-	explicit OveruseCounter(RemoteRateControl& ctrl) : ctrl(ctrl) {}
-
-	// Une image à la cadence nominale, retardée de extraMs : le retard est
-	// permanent, les images suivantes repartent de là. Un à-coup, pas une file
-	// qui se remplit.
-	void Feed(int frames, DWORD extraMs = 0)
-	{
-		for (int i = 0; i < frames; ++i)
-		{
-			time += kFrameMs + extraMs;
-			ts   += kFrameMs;
-			ctrl.Update(time, ts, 1000, /*mark=*/true);
-			Observe();
-		}
-	}
-
-	// Releve l'hypothese apres une image nourrie par ailleurs : un episode dure
-	// quelques images et l'etat final n'en garde aucune trace.
-	void Observe()
-	{
-		const bool over = ctrl.GetUsage() == RemoteRateControl::OverUsing;
-		if (over && !wasOver) ++episodes;
-		wasOver = over;
-	}
-
-	int episodes = 0;
-
-private:
-	RemoteRateControl& ctrl;
-	QWORD time = 100000;
-	QWORD ts   = 100000;
-	bool wasOver = false;
-};
-
-// GARDE-FOU : un à-coup unique — une file qui prend 40 ms de plus et les garde,
-// le plus banal des événements réseau — ne caractérise pas une congestion. Vrai
-// aujourd'hui, à ne pas perdre en durcissant la garde.
-TEST(RateControlThreshold, UnAcoupIsoleNeDeclarePasDeCongestion)
-{
-	RemoteRateControl ctrl;
-	OveruseCounter flux(ctrl);
-
-	flux.Feed(300);
-	ASSERT_EQ(0, flux.episodes) << "prérequis : un flux régulier ne déclare rien";
-
-	flux.Feed(1, /*extraMs=*/40);
-	flux.Feed(150);
-	EXPECT_EQ(0, flux.episodes) << "congestion déclarée sur un à-coup isolé de 40 ms";
-}
-
-// Le compteur de candidats n'est remis à zéro, dans la branche « sous le seuil »,
-// que si l'hypothèse CHANGEAIT — donc jamais sur un flux déjà Normal
-// (remoteratecontrol.cpp:241-252). Il compte « 3 dépassements depuis toujours »
-// et non « 3 consécutifs » : les candidats survivent à des secondes de trafic
-// sain et s'additionnent. Mesuré : un à-coup de 32 ms ne déclare rien, trois
-// à-coups de 32 ms séparés de 2 s de calme chacun déclarent une congestion.
-// Contrat : ce qui caractérise une congestion est une DURÉE de surutilisation
-// continue, remise à zéro dès le retour sous le seuil — ce que mesure le témoin.
-TEST(RateControlThreshold, LesCandidatsNeSurviventPasAuRetourAuCalme)
-{
-	RemoteRateControl ctrl;
-	OveruseCounter flux(ctrl);
-
-	flux.Feed(300);
-	flux.Feed(1, /*extraMs=*/32);
-	flux.Feed(60);
-	ASSERT_EQ(0, flux.episodes) << "prérequis : un à-coup de 32 ms seul ne suffit pas";
-
-	flux.Feed(1, /*extraMs=*/32);
-	flux.Feed(60);
-	flux.Feed(1, /*extraMs=*/32);
-	flux.Feed(60);
-	EXPECT_EQ(0, flux.episodes)
-		<< "congestion déclarée par cumul de trois à-coups que 2 s de trafic sain séparent";
-}
-
-// Le seuil est fixe par région : 35 ms en BelowMax, 25 en MaxUnknown, 12 en
-// NearMax et AboveMax (remoteratecontrol.cpp:327). Dès que l'estimation
-// approche son maximum connu, le seuil tombe à 12 ms — or le T comparé vaut
-// min(fps,30)·offset, donc un offset instantané de 1,3 ms y devient 39 ms. Le
-// cercle est fermé : OverUsing -> Decrease -> NearMax -> seuil 12 -> OverUsing
-// plus facile encore, et l'estimation ne franchit jamais son propre maximum.
-// L'à-coup de 20 ms est choisi entre les deux seuils : il isole l'effet de la
-// région, à signal d'arrivée rigoureusement identique.
-// Contrat : la région ne décide pas seule du verdict.
-TEST(RateControlThreshold, LeVerdictNeDependPasDeLaRegion)
-{
-	RemoteRateControl below, nearMax;
-	below.SetRateControlRegion(RemoteRateControl::BelowMax);
-	nearMax.SetRateControlRegion(RemoteRateControl::NearMax);
-	OveruseCounter fluxBelow(below), fluxNear(nearMax);
-
-	for (OveruseCounter* flux : { &fluxBelow, &fluxNear })
-	{
-		flux->Feed(300);
-		for (int acoup = 0; acoup < 3; ++acoup)
-		{
-			flux->Feed(1, /*extraMs=*/20);
-			flux->Feed(60);
-		}
-	}
-
-	EXPECT_EQ(fluxBelow.episodes, fluxNear.episodes)
-		<< "même signal, verdicts différents : " << fluxBelow.episodes
-		<< " episode(s) en BelowMax (seuil 35 ms) contre " << fluxNear.episodes
-		<< " en NearMax (seuil 12 ms)";
-}
-
-// GARDE-FOU de la correction à venir : durcir la garde ou relever le seuil ne
-// doit pas rendre le détecteur sourd. Une file qui se remplit vraiment reste
-// vue, y compris dans la région où le seuil est le plus bas.
-TEST(RateControlThreshold, UneVraieCongestionResteVueEnRegionNearMax)
-{
-	RemoteRateControl ctrl;
-	ctrl.SetRateControlRegion(RemoteRateControl::NearMax);
-	OveruseCounter flux(ctrl);
-	flux.Feed(400, /*extraMs=*/2);	// la file se remplit de 2 ms par image
-	EXPECT_EQ(RemoteRateControl::OverUsing, ctrl.GetUsage());
-	EXPECT_GT(flux.episodes, 0);
-}
-
-
-
-// ---------------------------------------------------------------------------
-// Suite RateControlJitter — la gigue ne doit pas mentir. Le critere de la seance
-// est « faux positifs <= 10 % des echantillons » ; un test le prononce plus
-// durement : ZERO bascule sur une gigue sans derive.
+// Suite RateControlDetector, scénarios — le détecteur par flux nourri par
+// phases. Une ligne de la table est une suite de phases, chacune suivie de ce
+// qu'elle doit laisser : l'hypothèse courante, ou le nombre d'ÉPISODES de
+// surutilisation depuis le début. Un épisode dure quelques images et
+// l'hypothèse revient à Normal juste après : c'est leur nombre, relevé après
+// chaque image, qui dit si une congestion a été déclarée. Séance de mesure du
+// 2026-08-18 (annexe D) : des OverUsing à mi-course interrompaient la montée et
+// clouaient l'estimation à 1210 kb/s pour 1804 kb/s réellement reçus.
 // ---------------------------------------------------------------------------
 
 // Gigue deterministe. Pas de rand() : un test doit se rejouer a l'identique, et
@@ -1233,56 +767,225 @@ private:
 	DWORD state;
 };
 
-// Nourrit un detecteur d'un flux dont l'horloge MEDIA est reguliere et dont
-// l'ARRIVEE porte une gigue. L'instant d'arrivee reste strictement croissant :
-// un paquet qui doublerait le precedent serait ignore par la garde de
-// desordonnancement, et le test ne mesurerait plus rien.
-// driftMs ajoute une derive permanente par image : c'est la file qui se remplit.
-void FeedJittered(OveruseCounter& flux, RemoteRateControl& ctrl,
-                  QWORD& time, QWORD& ts, int frames,
-                  Jitter& jitter, int amplitudeMs, int driftMs = 0)
+struct DetectorPhase
 {
-	QWORD nominal = time;
-	for (int i = 0; i < frames; ++i)
+	enum Kind
 	{
-		nominal += kFrameMs + driftMs;
-		const int ecart = jitter.Next(amplitudeMs);
-		QWORD arrivee = (QWORD)std::max<int64_t>((int64_t)nominal + ecart, (int64_t)time + 1);
-		time = arrivee;
-		ts  += kFrameMs;
-		ctrl.Update(time, ts, 1000, /*mark=*/true);
-		flux.Observe();
+		Steady,		// une image d'un paquet par cadence, retardée de extraMs
+				// à chaque image : 0 régulier, 1 image = un à-coup, n
+				// images = une file qui se remplit
+		Jittered,	// arrivée gigue de ±amplitude, plus une dérive par image
+		Gop,		// un GOP par seconde : l'image clé arrive 20 ms en retard,
+				// la suivante rattrape
+		Loss,		// 10 paquets par image, un rapport de perte par seconde
+		Packets,	// 10 paquets par image, aucun rapport
+	} kind;
+	int count;		// images, ou secondes pour Loss
+	int a = 0;		// extraMs, amplitudeMs, ou pertes par rapport
+	int drift = 0;		// Jittered seulement
+	enum Expect { None, OverUsing, NotOverUsing, NoEpisode, SomeEpisode } expect = None;
+};
+
+DetectorPhase Steady(int frames, int extraMs = 0)		{ return { DetectorPhase::Steady, frames, extraMs }; }
+DetectorPhase Jittered(int frames, int amplitudeMs, int driftMs = 0)	{ return { DetectorPhase::Jittered, frames, amplitudeMs, driftMs }; }
+DetectorPhase Gop(int frames)					{ return { DetectorPhase::Gop, frames }; }
+DetectorPhase Loss(int seconds, int lostPerReport)		{ return { DetectorPhase::Loss, seconds, lostPerReport }; }
+DetectorPhase Packets(int frames)				{ return { DetectorPhase::Packets, frames }; }
+DetectorPhase Then(DetectorPhase phase, DetectorPhase::Expect expect)
+{
+	phase.expect = expect;
+	return phase;
+}
+
+// Rejoue des phases sur un détecteur et compte ses entrées en OverUsing.
+class DetectorScenario
+{
+public:
+	DetectorScenario(RemoteRateControl& ctrl, DWORD seed) : ctrl(ctrl), jitter(seed) {}
+
+	void Run(const DetectorPhase& phase)
+	{
+		switch (phase.kind)
+		{
+			case DetectorPhase::Steady:
+				for (int i = 0; i < phase.count; ++i)
+				{
+					time += kFrameMs + phase.a;
+					ts   += kFrameMs;
+					Frame(1, 1000);
+				}
+				break;
+			case DetectorPhase::Jittered:
+			{
+				// L'arrivée reste strictement croissante : un paquet qui doublerait
+				// le précédent serait ignoré par la garde de désordonnancement.
+				QWORD nominal = time;
+				for (int i = 0; i < phase.count; ++i)
+				{
+					nominal += kFrameMs + phase.drift;
+					const int ecart = jitter.Next(phase.a);
+					time = (QWORD)std::max<int64_t>((int64_t)nominal + ecart, (int64_t)time + 1);
+					ts  += kFrameMs;
+					Frame(1, 1000);
+				}
+				break;
+			}
+			case DetectorPhase::Gop:
+				for (int i = 0; i < phase.count; ++i)
+				{
+					const bool cle = (i % 30) == 0;
+					const int retard = cle ? 20 : ((i % 30) == 1 ? -20 : 0);
+					ts += kFrameMs;
+					time = (QWORD)std::max<int64_t>((int64_t)time + kFrameMs + retard, (int64_t)time + 1);
+					Frame(1, cle ? 20000 : 1000);
+				}
+				break;
+			case DetectorPhase::Loss:
+				// Un rapport par seconde, comme RTCP, y compris à zéro perte :
+				// c'est lui qui ramène le chemin au calme.
+				for (int s = 0; s < phase.count; ++s)
+				{
+					for (int i = 0; i < 30; ++i)
+					{
+						time += kFrameMs;
+						ts   += kFrameMs;
+						Frame(10, 100);
+					}
+					ctrl.UpdateLost(phase.a, time);
+					Observe();
+				}
+				break;
+			case DetectorPhase::Packets:
+				for (int i = 0; i < phase.count; ++i)
+				{
+					time += kFrameMs;
+					ts   += kFrameMs;
+					Frame(10, 100);
+				}
+				break;
+		}
+	}
+
+	bool Over() const	{ return ctrl.GetUsage() == RemoteRateControl::OverUsing; }
+
+	int episodes = 0;
+
+private:
+	void Frame(int packets, DWORD size)
+	{
+		for (int p = 0; p < packets; ++p)
+			ctrl.Update(time, ts, size, /*mark=*/p == packets - 1);
+		Observe();
+	}
+
+	void Observe()
+	{
+		const bool over = Over();
+		if (over && !wasOver)
+			++episodes;
+		wasOver = over;
+	}
+
+	RemoteRateControl& ctrl;
+	Jitter jitter;
+	QWORD time = 100000;
+	QWORD ts   = 100000;
+	bool wasOver = false;
+};
+
+const auto OVER  = DetectorPhase::OverUsing;
+const auto CALM  = DetectorPhase::NotOverUsing;
+const auto NONE  = DetectorPhase::NoEpisode;
+const auto SOME  = DetectorPhase::SomeEpisode;
+
+struct DetectorCase
+{
+	const char* name;
+	RemoteRateControl::Region region;
+	DWORD seed;				// pour les phases Jittered
+	std::vector<DetectorPhase> phases;
+};
+
+const DetectorCase kDetectorCases[] = {
+	// ── Délai : une file qui se remplit est une congestion, et le calme revient.
+	// Le code de 2013 passait au filtre la dérivée SECONDE du délai, nulle pour
+	// une dérive linéaire : il ne la voyait jamais.
+	{ "une dérive de 2 ms par image est vue", RemoteRateControl::MaxUnknown, 0,
+	  { Then(Steady(400, 2), OVER) } },
+	{ "le calme revient quand la dérive cesse", RemoteRateControl::MaxUnknown, 0,
+	  { Then(Steady(400, 2), OVER), Then(Steady(400), CALM) } },
+	{ "une dérive reste vue en NearMax, où le seuil est le plus bas", RemoteRateControl::NearMax, 0,
+	  { Then(Steady(400, 2), OVER) } },
+	// ── La garde : une DURÉE de surutilisation continue, remise à zéro sous le
+	// seuil. Les candidats survivaient au calme et s'additionnaient.
+	{ "un à-coup isolé de 40 ms", RemoteRateControl::MaxUnknown, 0,
+	  { Then(Steady(300), NONE), Steady(1, 40), Then(Steady(150), NONE) } },
+	{ "trois à-coups de 32 ms que 2 s de calme séparent", RemoteRateControl::MaxUnknown, 0,
+	  { Steady(300), Steady(1, 32), Then(Steady(60), NONE),
+	    Steady(1, 32), Steady(60), Steady(1, 32), Then(Steady(60), NONE) } },
+	// Le seuil tombe de 35 à 12 ms en NearMax : un à-coup de 20 ms, entre les
+	// deux, isole l'effet de la région. Elle ne décide pas seule du verdict.
+	{ "trois à-coups de 20 ms en BelowMax", RemoteRateControl::BelowMax, 0,
+	  { Steady(300), Steady(1, 20), Steady(60), Steady(1, 20), Steady(60), Steady(1, 20), Then(Steady(60), NONE) } },
+	{ "trois à-coups de 20 ms en NearMax", RemoteRateControl::NearMax, 0,
+	  { Steady(300), Steady(1, 20), Steady(60), Steady(1, 20), Steady(60), Steady(1, 20), Then(Steady(60), NONE) } },
+	// ── Gigue : elle ne remplit aucune file. Les deux lignes forment une paire,
+	// même générateur et même amplitude, seule la dérive change : sans la
+	// seconde, la première ne prouverait pas que le harnais mord.
+	{ "une gigue de ±30 ms sans dérive", RemoteRateControl::MaxUnknown, 1,
+	  { Then(Jittered(300, 2), NONE), Then(Jittered(600, 30), NONE) } },
+	{ "une dérive de 2 ms noyée dans ±30 ms de gigue", RemoteRateControl::MaxUnknown, 3,
+	  { Jittered(300, 2), Then(Jittered(600, 30, 2), SOME) } },
+	{ "un GOP par seconde, l'image clé en retard de 20 ms", RemoteRateControl::MaxUnknown, 0,
+	  { Then(Gop(900), NONE) } },
+	// ── Pertes : seuil de 2,5 %, franchi dans les deux sens. Chaque chemin porte
+	// son hypothèse : un délai sain n'efface pas une congestion de pertes. Les
+	// cinq images sans rapport évitent de relever l'hypothèse à l'instant même
+	// du dernier rapport.
+	{ "20 % de pertes pendant 10 s", RemoteRateControl::MaxUnknown, 0,
+	  { Loss(10, 60), Then(Packets(5), OVER) } },
+	{ "1 %, puis 10 %, puis 1 % de pertes", RemoteRateControl::MaxUnknown, 0,
+	  { Then(Loss(8, 3), CALM), Then(Loss(8, 30), OVER), Then(Loss(8, 3), CALM) } },
+	{ "trois rafales de pertes que 10 s propres séparent", RemoteRateControl::MaxUnknown, 0,
+	  { Loss(5, 0),
+	    Loss(1, 60), Then(Loss(10, 0), CALM),
+	    Loss(1, 60), Then(Loss(10, 0), CALM),
+	    Loss(1, 60), Then(Loss(10, 0), CALM) } },
+	// Séance du 2026-08-18, patte cx-31 : un seul rapport de perte, plus aucun
+	// ensuite, et l'hypothèse restait OverUsing à vie ; l'estimation est
+	// tombée au plancher de 16 kb/s pendant 201 s. Le délai porte l'horloge
+	// qui la fait expirer.
+	{ "une congestion de pertes que plus aucun rapport ne confirme", RemoteRateControl::MaxUnknown, 0,
+	  { Then(Loss(8, 60), OVER), Then(Packets(300), CALM) } },
+};
+
+TEST(RateControlDetector, ChaqueScenarioRendSonVerdict)
+{
+	for (const DetectorCase& c : kDetectorCases)
+	{
+		SCOPED_TRACE(c.name);
+		RemoteRateControl ctrl;
+		ctrl.SetRateControlRegion(c.region);
+		DetectorScenario scenario(ctrl, c.seed);
+		for (size_t i = 0; i < c.phases.size(); ++i)
+		{
+			const DetectorPhase& phase = c.phases[i];
+			scenario.Run(phase);
+			switch (phase.expect)
+			{
+				case DetectorPhase::None:	break;
+				case DetectorPhase::OverUsing:	EXPECT_TRUE(scenario.Over()) << "après la phase " << i; break;
+				case DetectorPhase::NotOverUsing: EXPECT_FALSE(scenario.Over()) << "après la phase " << i; break;
+				case DetectorPhase::NoEpisode:	EXPECT_EQ(0, scenario.episodes) << "après la phase " << i; break;
+				case DetectorPhase::SomeEpisode: EXPECT_GT(scenario.episodes, 0) << "après la phase " << i; break;
+			}
+		}
 	}
 }
 
-// Une gigue symetrique ne remplit aucune file : le delai moyen ne bouge pas. La
-// declarer congestion, c'est demander a la source de ralentir pour un lien qui
-// n'est pas charge.
-//
-// MESURE (2026-08-18) : le filtre absorbe une gigue non biaisee jusqu'a
-// +/-100 ms, et aussi par bouffees correlees de 5 images — zero candidat, pas
-// seulement zero bascule. Ce test forme une PAIRE avec
-// UneGigueQuiCacheUneDeriveLaLaissePasser : meme generateur, meme amplitude,
-// seule la derive change, et lui produit 15 candidats et 2 episodes. C'est cette
-// paire qui donne sa valeur au verdict — un test de faux positif qui ne
-// s'accompagne pas de son pendant ne prouve pas que le harnais mord.
-TEST(RateControlJitter, UneGigueSymetriqueNEstPasUneCongestion)
-{
-	RemoteRateControl ctrl;
-	OveruseCounter flux(ctrl);
-	Jitter jitter(1);
-	QWORD time = 100000, ts = 100000;
-
-	FeedJittered(flux, ctrl, time, ts, 300, jitter, /*amplitudeMs=*/2);
-	ASSERT_EQ(0, flux.episodes) << "prérequis : la gigue de base ne déclare rien";
-
-	FeedJittered(flux, ctrl, time, ts, 600, jitter, /*amplitudeMs=*/30);
-	EXPECT_EQ(0, flux.episodes)
-		<< "congestion déclarée sur une gigue de +/-30 ms sans dérive";
-}
-
-// Le meme signal, au niveau de l'estimateur : ce que la gigue coute vraiment
-// n'est pas une bascule d'hypothese, c'est le debit qu'on annonce au pair.
+// Le même signal que la gigue sans dérive, au niveau de l'estimateur : ce que
+// la gigue coûte vraiment n'est pas une bascule d'hypothèse, c'est le débit
+// qu'on annonce au pair.
 TEST(RateControlJitter, UneGigueNAffaissePasLEstimation)
 {
 	RemoteRateEstimator estimator;
@@ -1303,196 +1006,6 @@ TEST(RateControlJitter, UneGigueNAffaissePasLEstimation)
 	EXPECT_GE(estimation, (DWORD)(kTargetBps * 0.75))
 		<< "estimation " << estimation << " effondrée par la gigue, pour "
 		<< kTargetBps << " b/s réellement reçus";
-}
-
-// GARDE-FOU, et pendant de UneGigueSymetriqueNEstPasUneCongestion : le prix a
-// ne pas payer pour les deux tests precedents. On corrige un faux positif en
-// rendant le detecteur plus tolerant, et la tolerance a une limite — une file
-// qui se remplit VRAIMENT doit rester vue, meme noyee dans du bruit d'arrivee de
-// meme amplitude. Mesure : 15 candidats, 2 episodes.
-TEST(RateControlJitter, UneGigueQuiCacheUneDeriveLaLaissePasser)
-{
-	RemoteRateControl ctrl;
-	OveruseCounter flux(ctrl);
-	Jitter jitter(3);
-	QWORD time = 100000, ts = 100000;
-
-	FeedJittered(flux, ctrl, time, ts, 300, jitter, /*amplitudeMs=*/2);
-	FeedJittered(flux, ctrl, time, ts, 600, jitter, /*amplitudeMs=*/30, /*driftMs=*/2);
-	EXPECT_GT(flux.episodes, 0)
-		<< "dérive de 2 ms par image manquée parce que noyée dans +/-30 ms de gigue";
-}
-
-// Une image I est plus grosse, donc plus longue a serialiser : elle arrive en
-// retard et les images P qui suivent rattrapent. La cadence moyenne est tenue,
-// aucune file ne se remplit. C'est le motif le plus banal d'un flux video, et
-// c'est celui qui a produit un entrant a 47 kb/s puis un burst dans la seance du
-// 2026-08-18.
-TEST(RateControlJitter, UneRafaleDeTramesNEstPasUneCongestion)
-{
-	RemoteRateControl ctrl;
-	OveruseCounter flux(ctrl);
-	QWORD time = 100000, ts = 100000;
-
-	for (int i = 0; i < 900; ++i)	// 30 s, un GOP par seconde
-	{
-		const bool cle = (i % 30) == 0;
-		ts += kFrameMs;
-		// L'image cle prend 20 ms de plus a passer le lien ; la suivante arrive
-		// d'autant plus tot, la cadence moyenne est tenue.
-		const int retard = cle ? 20 : ((i % 30) == 1 ? -20 : 0);
-		time = (QWORD)std::max<int64_t>((int64_t)time + kFrameMs + retard, (int64_t)time + 1);
-		ctrl.Update(time, ts, cle ? 20000 : 1000, /*mark=*/true);
-		flux.Observe();
-	}
-
-	EXPECT_EQ(0, flux.episodes)
-		<< "congestion déclarée sur un GOP régulier, sans file qui se remplisse";
-}
-
-// Nourrit un flux video sain d'un rapport de perte par seconde, comme le fait
-// RTCP — y compris quand il n'y a rien a perdre : c'est ce rapport a zero qui
-// ramene le chemin au calme.
-void FeedLossPhase(RemoteRateControl& ctrl, QWORD& time, QWORD& ts,
-                   int seconds, DWORD lostPerReport)
-{
-	for (int s = 0; s < seconds; ++s)
-	{
-		for (int i = 0; i < 30; ++i)
-		{
-			time += kFrameMs;
-			ts   += kFrameMs;
-			for (int p = 0; p < 10; ++p)
-				ctrl.Update(time, ts, 100, /*mark=*/p == 9);
-		}
-		ctrl.UpdateLost(lostPerReport, time);
-	}
-}
-
-// ---------------------------------------------------------------------------
-// Suite RateControlLoss — le chemin de perte (UpdateLost), que ni l'escalier ni
-// la gigue n'exercent.
-// ---------------------------------------------------------------------------
-
-// Un seul test couvrait ce chemin, et il vérifiait une ABSENCE de détection : le
-// sens utile du seuil de 2,5 % n'était pas couvert.
-TEST(RateControlLoss, UnePerteMassiveEstUneCongestion)
-{
-	RemoteRateControl ctrl;
-	QWORD time = 100000, ts = 100000;
-	for (int i = 0; i < 305; ++i)
-	{
-		time += kFrameMs;
-		ts   += kFrameMs;
-		for (int p = 0; p < 10; ++p)
-			ctrl.Update(time, ts, 100, /*mark=*/p == 9);
-		// 20 % de pertes, rapportées une fois par seconde comme le fait RTCP.
-		// La boucle s'achève sur cinq images SANS rapport : sans elles le test
-		// passerait par coïncidence de calendrier, en relevant l'hypothèse à
-		// l'instant précis du dernier rapport.
-		if (i < 300 && i % 30 == 29)
-			ctrl.UpdateLost(60, time);
-	}
-	EXPECT_EQ(RemoteRateControl::OverUsing, ctrl.GetUsage())
-		<< "20 % de pertes soutenues pendant 10 s ne sont pas vues";
-}
-
-// Les deux détecteurs partageaient `hypothesis`, et le chemin du délai la
-// réécrivait à CHAQUE image : une seule image au délai sain remettait Normal et
-// effaçait la congestion que les pertes venaient de déclarer (mesuré :
-// `OverUsing` à 0 image saine, `Normal` dès la 1re). Sur un lien à pertes sans
-// bufferbloat — Wi-Fi, radio — le détecteur de pertes ne pouvait rien déclarer de
-// durable. Chaque chemin porte désormais son hypothèse, composées par GetUsage().
-// Contrat : une congestion vue par les pertes survit à un délai sain.
-TEST(RateControlLoss, UnDelaiSainNEffacePasLAccumulationDesPertes)
-{
-	RemoteRateControl ctrl;
-	QWORD time = 100000, ts = 100000;
-	for (int i = 0; i < 200; ++i)
-	{
-		time += kFrameMs;	// arrivée exactement à l'heure : rien à détecter
-		ts   += kFrameMs;
-		for (int p = 0; p < 10; ++p)
-			ctrl.Update(time, ts, 100, /*mark=*/p == 9);
-		if (i % 30 == 29)
-			ctrl.UpdateLost(60, time);
-	}
-	EXPECT_EQ(RemoteRateControl::OverUsing, ctrl.GetUsage())
-		<< "le détecteur par délai a pillé le compteur du détecteur par perte";
-}
-
-
-
-// Le seuil de 2,5 % doit se franchir dans les DEUX sens : un détecteur qui monte
-// sans redescendre condamne la source à ramper jusqu'à la fin de l'appel.
-// Les rapports tombent chaque seconde, comme le fait RTCP même sans perte.
-TEST(RateControlLoss, LeSeuilDePerteEstFranchiDansLesDeuxSens)
-{
-	RemoteRateControl ctrl;
-	QWORD time = 100000, ts = 100000;
-	// 1 % de pertes : sous le seuil, rien à signaler.
-	FeedLossPhase(ctrl, time, ts, /*seconds=*/8, /*lostPerReport=*/3);
-	EXPECT_NE(RemoteRateControl::OverUsing, ctrl.GetUsage()) << "1 % de pertes pris pour une congestion";
-
-	// 10 % : franchement au-dessus.
-	FeedLossPhase(ctrl, time, ts, /*seconds=*/8, /*lostPerReport=*/30);
-	EXPECT_EQ(RemoteRateControl::OverUsing, ctrl.GetUsage()) << "10 % de pertes non vues";
-
-	// Retour à 1 % : le calme doit revenir.
-	FeedLossPhase(ctrl, time, ts, /*seconds=*/8, /*lostPerReport=*/3);
-	EXPECT_NE(RemoteRateControl::OverUsing, ctrl.GetUsage())
-		<< "congestion maintenue alors que les pertes sont retombées à 1 %";
-}
-
-// Symétrique de LesCandidatsNeSurviventPasAuRetourAuCalme, pour l'autre chemin :
-// trois rafales de pertes que dix secondes de trafic propre séparent ne sont pas
-// une congestion. Une rafale seule ne franchit pas la garde des trois rapports ;
-// leur cumul ne doit pas la franchir non plus.
-TEST(RateControlLoss, UnRapportDePerteNeSurvitPasAuRetourAuCalme)
-{
-	RemoteRateControl ctrl;
-	QWORD time = 100000, ts = 100000;
-	FeedLossPhase(ctrl, time, ts, /*seconds=*/5, /*lostPerReport=*/0);
-
-	for (int rafale = 0; rafale < 3; ++rafale)
-	{
-		FeedLossPhase(ctrl, time, ts, /*seconds=*/1, /*lostPerReport=*/60);
-		FeedLossPhase(ctrl, time, ts, /*seconds=*/10, /*lostPerReport=*/0);
-		EXPECT_NE(RemoteRateControl::OverUsing, ctrl.GetUsage())
-			<< "congestion déclarée après " << (rafale + 1)
-			<< " rafale(s) de pertes, séparées par 10 s de trafic propre";
-	}
-}
-
-// LA regression de la seance du 2026-08-18 (patte cx-31) : un unique rapport de
-// perte a t+27 s a fait basculer le chemin perte, UpdateLost n'a plus jamais ete
-// appelee — une fois en 4,9 minutes — et l'hypothese est restee OverUsing a vie.
-// L'estimateur, maintenu en Decrease, s'est effondre de 2216 kb/s au plancher de
-// 16 kb/s, ou il est reste 201 s. Avant la separation des hypotheses, la sortie
-// etait fortuite : le detecteur de delai reecrivait l'hypothese a chaque image.
-// Contrat : une congestion que plus rien ne confirme EXPIRE. Le detecteur de
-// delai ne la reecrit pas — il porte l'horloge qui la fait expirer.
-TEST(RateControlLoss, UneCongestionQuePlusRienNeConfirmeExpire)
-{
-	RemoteRateControl ctrl;
-	QWORD time = 100000, ts = 100000;
-
-	// Assez de rapports pour franchir la garde des trois, puis plus AUCUN.
-	FeedLossPhase(ctrl, time, ts, /*seconds=*/8, /*lostPerReport=*/60);
-	ASSERT_EQ(RemoteRateControl::OverUsing, ctrl.GetUsage()) << "prérequis : congestion vue";
-
-	// 10 s de trafic parfaitement sain, sans le moindre rapport de perte.
-	for (int i = 0; i < 300; ++i)
-	{
-		time += kFrameMs;
-		ts   += kFrameMs;
-		for (int p = 0; p < 10; ++p)
-			ctrl.Update(time, ts, 100, /*mark=*/p == 9);
-	}
-
-	EXPECT_NE(RemoteRateControl::OverUsing, ctrl.GetUsage())
-		<< "hypothèse de perte gelée : sans nouveau rapport RTCP elle ne retombe jamais, "
-		   "et l'estimation s'effondre au plancher";
 }
 
 // ---------------------------------------------------------------------------
