@@ -32,6 +32,7 @@
 #include "websocketserver.h"
 #include "../src/jsr309/JSR309Manager.h"
 #include "../src/jsr309/WSEndpoint.h"
+#include "freeport.h"
 
 //La table de commandes de l'API /jsr309, telle que main.cpp la voit
 extern XmlHandlerCmd jsr309CmdList[];
@@ -111,14 +112,14 @@ bool WaitFor(const std::function<bool()>& until, int timeoutMs = 3000)
 class PeerFixture
 {
 public:
-	bool Start(int firstPort)
+	bool Start()
 	{
 		handler = std::make_shared<CountingPeer>();
 		server.AddHandler("/t140", handler.get());
 
-		for (int p = firstPort; p < firstPort+50 && !port; ++p)
-			if (server.Init(p))
-				port = p;
+		const int p = testnet::FreePort(AF_INET6);
+		if (p && server.Init(p))
+			port = p;
 
 		if (!port || !WaitForListener(port))
 			return false;
@@ -265,7 +266,7 @@ TEST(WsClientXmlRpc, LaMethodeEstRecenseeDansLaTable)
 TEST(WsClientXmlRpc, UnAppelArmeLaJambeQuiAtteintLePair)
 {
 	PeerFixture peer;
-	if (!peer.Start(39700))
+	if (!peer.Start())
 		GTEST_SKIP() << "Aucun port loopback disponible (sandbox réseau ?)";
 
 	SessionFixture fixture;
@@ -290,7 +291,7 @@ TEST(WsClientXmlRpc, UnAppelArmeLaJambeQuiAtteintLePair)
 TEST(WsClientXmlRpc, UnMediaNonTexteEstRefuse)
 {
 	PeerFixture peer;
-	if (!peer.Start(39760))
+	if (!peer.Start())
 		GTEST_SKIP() << "Aucun port loopback disponible (sandbox réseau ?)";
 
 	SessionFixture fixture;
@@ -307,7 +308,7 @@ TEST(WsClientXmlRpc, UnMediaNonTexteEstRefuse)
 TEST(WsClientXmlRpc, UneUrlInutilisableNArmeRien)
 {
 	PeerFixture peer;
-	if (!peer.Start(39820))
+	if (!peer.Start())
 		GTEST_SKIP() << "Aucun port loopback disponible (sandbox réseau ?)";
 
 	SessionFixture fixture;
@@ -325,7 +326,7 @@ TEST(WsClientXmlRpc, UneUrlInutilisableNArmeRien)
 TEST(WsClientXmlRpc, SessionOuEndpointInconnuEstUneFaute)
 {
 	PeerFixture peer;
-	if (!peer.Start(39880))
+	if (!peer.Start())
 		GTEST_SKIP() << "Aucun port loopback disponible (sandbox réseau ?)";
 
 	SessionFixture fixture;

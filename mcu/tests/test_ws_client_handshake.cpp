@@ -41,6 +41,7 @@
 
 #include "websocketconnection.h"
 #include "websocketserver.h"
+#include "freeport.h"
 
 namespace {
 
@@ -408,9 +409,9 @@ TEST(WsClientHandshake, LOuvertureClienteAboutitEtLEchoRevient)
 	auto echo = std::make_shared<TextEchoWebsocketHandler>();
 	server.AddHandler("/echo", echo.get());
 
-	int port = 0;
-	for (int p = 39100; p < 39150; ++p)
-		if (server.Init(p)) { port = p; break; }
+	int port = testnet::FreePort(AF_INET6);
+	if (port && !server.Init(port))
+		port = 0;
 	if (port == 0)
 		GTEST_SKIP() << "Aucun port loopback disponible pour le serveur WebSocket";
 
@@ -455,9 +456,9 @@ TEST(WsClientHandshake, UnCheminSansHandlerEchoueEtSeDit)
 	auto echo = std::make_shared<TextEchoWebsocketHandler>();
 	server.AddHandler("/echo", echo.get());
 
-	int port = 0;
-	for (int p = 39150; p < 39200; ++p)
-		if (server.Init(p)) { port = p; break; }
+	int port = testnet::FreePort(AF_INET6);
+	if (port && !server.Init(port))
+		port = 0;
 	if (port == 0)
 		GTEST_SKIP() << "Aucun port loopback disponible pour le serveur WebSocket";
 

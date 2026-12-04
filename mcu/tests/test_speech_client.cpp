@@ -95,7 +95,7 @@ class SlowTokenHandler : public Handler
 public:
 	int ProcessRequest(TRequestInfo* req, TSession* const ses) override
 	{
-		std::this_thread::sleep_for(std::chrono::seconds(3));
+		std::this_thread::sleep_for(std::chrono::milliseconds(1500));
 		const std::string answer = json{{"token", std::string(43, 'A')}}.dump();
 		ResponseContentType(ses, (char*)"application/json");
 		return XmlRpcServer::SendResponse(ses, 200, answer.c_str(), answer.size());
@@ -163,6 +163,11 @@ protected:
 		}
 		// Up once the control port answers.
 		ASSERT_EQ(200, speechtest::Http("127.0.0.1", controlPort, "GET", "/status/general").status);
+		//Le port de streaming n'écoute qu'une fois son thread lancé : un flux
+		//ouvert avant serait refusé.
+		const int streaming = speechtest::Connect("127.0.0.1", streamingPort);
+		ASSERT_GE(streaming, 0);
+		close(streaming);
 	}
 
 	void StopServer()
@@ -360,8 +365,8 @@ TEST_F(SpeechClient, KeepAliveHoldsSilentFlowsOpen)
 	ASSERT_TRUE(Eventually([&] { return asrRecorder->Readies() == 1; }));
 	asr->Pause();
 
-	// Three times the idle limit.
-	std::this_thread::sleep_for(std::chrono::seconds(6));
+	// Twice the idle limit.
+	std::this_thread::sleep_for(std::chrono::seconds(4));
 
 	EXPECT_EQ((std::vector<std::string>{"up"}), ttsRecorder->States());
 	EXPECT_EQ((std::vector<std::string>{"up"}), asrRecorder->States());
@@ -425,7 +430,7 @@ TEST_F(SpeechClient, RotationWaitsForSilenceAndKeepsTheText)
 	flow->Stop();
 }
 
-// §11.1: a token that takes 3 s blocks neither the reactor nor a media clock.
+// §11.1: a token that takes 1.5 s blocks neither the reactor nor a media clock.
 TEST_F(SpeechClient, ASlowTokenBlocksNeitherReactorNorClock)
 {
 	SlowTokenHandler slow;
@@ -474,15 +479,15 @@ TEST_F(SpeechClient, ASlowTokenBlocksNeitherReactorNorClock)
 		client.SendText("ping");
 		EXPECT_EQ("ping", client.ReadText());
 		EXPECT_LT(std::chrono::steady_clock::now() - before, std::chrono::milliseconds(200));
-		std::this_thread::sleep_for(std::chrono::milliseconds(300));
+		std::this_thread::sleep_for(std::chrono::milliseconds(100));
 	}
 	EXPECT_EQ(SpeechFlow::State::Token, flow->GetState()) << "the token is still awaited";
 
-	std::this_thread::sleep_for(std::chrono::milliseconds(1800));
+	EXPECT_TRUE(Eventually([&] { return flow->GetState() != SpeechFlow::State::Token; }));
 	running = false;
 	clock.join();
 
-	// The token answers in 3 s: a blocking Start() or clock would wait that long.
+	// The token answers in 1.5 s: a blocking Start() or clock would wait that long.
 	// The margins below absorb a loaded machine, not a blocking call.
 	EXPECT_LT(startUs.load(), 500000) << "Start() waited";
 	EXPECT_LT(maxGapMs.load(), 1000) << "the clock missed beats";

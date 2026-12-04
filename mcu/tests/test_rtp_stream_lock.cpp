@@ -49,12 +49,14 @@ class ParkedConsumer
 {
 public:
 	explicit ParkedConsumer(RTPSession& session) : session(session) {}
+	~ParkedConsumer()	{ if (thread.joinable()) Stop(); }
 
 	void Start()
 	{
 		thread = std::thread([this] {
 			while (!stop)
 			{
+				++entries;
 				RTPPacket* packet = session.GetPacket(0, RTPSession::ConsumerPollMs);
 				delete packet;
 				++rounds;
@@ -69,6 +71,17 @@ public:
 		thread.join();
 	}
 
+	//Attend que le thread soit entré dans sa première attente : sous charge,
+	//il peut ne pas avoir tourné du tout quand l'écrivain commence.
+	bool WaitParked()
+	{
+		const Clock::time_point t0 = Clock::now();
+		while (!entries && ElapsedMs(t0) < 2000)
+			std::this_thread::sleep_for(std::chrono::milliseconds(1));
+		return entries > 0;
+	}
+
+	std::atomic<int> entries{0};
 	std::atomic<int> rounds{0};
 
 private:
@@ -128,9 +141,11 @@ TEST(RTPStreamLock, LeRenommageAboutitMalgreDeuxConsommateurs)
 
 	ParkedConsumer first(session), second(session);
 	first.Start();
+	ASSERT_TRUE(first.WaitParked());
 	//Décalé d'une demi-fenêtre : les deux attentes se recouvrent toujours.
 	std::this_thread::sleep_for(std::chrono::milliseconds(RTPSession::ConsumerPollMs / 2));
 	second.Start();
+	ASSERT_TRUE(second.WaitParked());
 	std::this_thread::sleep_for(std::chrono::milliseconds(20));
 
 	int  failed = 0;

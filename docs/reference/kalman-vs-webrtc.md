@@ -111,7 +111,7 @@ frein posé. Le rapport le donne déjà : `events.csv`, densité des lignes `rat
 **Test proposé.** `RateControlEstimator, DeuxRapportsDePerteRapprochesNeDescendentQuUneFois` :
 poser une congestion, appeler `UpdateLost` dix fois en 100 ms, vérifier qu'au
 plus deux estimations sont publiées au listener. Le harnais existe déjà
-(`BitrateCapture`, `mcu/tests/test_rate_control.cpp:58`).
+(`BitrateCapture`, `mcu/tests/test_remote_rate_estimator.cpp:31`).
 
 ### É2 — la descente prend un cliquet sur une fenêtre de 200 ms
 
@@ -192,7 +192,7 @@ construction, donc la trace ne prouve rien.
 **Test proposé.** `RateControlThreshold, LeSeuilSAdapteAuBruitDuLien` : rejouer
 deux fois la même dérive faible ; la deuxième ne doit plus déclencher. C'est la
 transposition directe de `ThresholdAdapts`. Le générateur déterministe existe
-(`Jitter`, `mcu/tests/test_rate_control.cpp:816`).
+(`Jitter`, `mcu/tests/test_overuse_detector.cpp:119`).
 
 ### É4 — un gel là où le témoin met un plafond
 

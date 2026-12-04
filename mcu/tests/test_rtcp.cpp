@@ -1,5 +1,5 @@
 /**
- * test_rtcp_hardening.cpp — suite ADVERSE du parseur RTCP (chantier 5, cf.
+ * test_rtcp.cpp — suite ADVERSE du parseur RTCP (chantier 5, cf.
  * network_parsers_hardening_plan.md).
  *
  * RTCP arrive par UDP, avant toute authentification quand SRTP n'est pas armé :
@@ -74,6 +74,122 @@ void PushValidReceiverReport(std::vector<BYTE>& out)
 } // namespace
 
 // ---------------------------------------------------------------------------
+// Les paquets qui mentent sur leur longueur. Chaque ligne annonce plus qu'elle
+// ne porte, d'une façon différente ; le parseur ne doit lire aucun octet
+// au-delà du datagramme.
+// ---------------------------------------------------------------------------
+
+struct LyingPacket
+{
+	const char* name;
+	std::vector<BYTE> bytes;
+	bool dump;	// REMB n'est décodé que par Dump()
+};
+
+TEST(RtcpHardening, AucunPaquetMenteurNeFaitLireHorsDuDatagramme)
+{
+	const LyingPacket cases[] = {
+		{ "SR : annonce 8 octets, en fait lire 28 (ssrc, NTP, RTP ts, compteurs)", [] {
+			std::vector<BYTE> p;
+			PushHeader(p, 0, 200, 1);
+			Push32(p, 0xDEADBEEF);
+			return p; }(), false },
+		{ "SR : 31 blocs de rapport annoncés, aucun porté", [] {
+			std::vector<BYTE> p;
+			PushHeader(p, 31, 200, 6);	//28 octets cohérents...
+			Push32(p, 0x11111111);
+			for (int i = 0; i < 5; ++i)	//...mais aucun bloc derrière
+				Push32(p, 0);
+			return p; }(), false },
+		{ "RR de 4 octets, sans même son SSRC", [] {
+			std::vector<BYTE> p;
+			PushHeader(p, 0, 201, 0);
+			return p; }(), false },
+		{ "BYE : 31 SSRC annoncés, aucun porté", [] {
+			std::vector<BYTE> p;
+			PushValidReceiverReport(p);
+			PushHeader(p, 31, 203, 0);
+			return p; }(), false },
+		{ "BYE : une raison de 255 octets qui en porte un", [] {
+			std::vector<BYTE> p;
+			PushValidReceiverReport(p);
+			PushHeader(p, 1, 203, 2);
+			Push32(p, 0x22222222);
+			p.insert(p.end(), { 255, 'x', 0, 0 });
+			return p; }(), false },
+		{ "IJ : 31 gigues annoncées, aucune portée", [] {
+			std::vector<BYTE> p;
+			PushValidReceiverReport(p);
+			PushHeader(p, 31, 195, 0);
+			return p; }(), false },
+		// APP calcule la taille de ses données par `packetSize - 12` : sur 4
+		// octets, la soustraction non signée donne ~4 Go, taille du malloc puis
+		// du memcpy.
+		{ "APP de 4 octets", [] {
+			std::vector<BYTE> p;
+			PushValidReceiverReport(p);
+			PushHeader(p, 0, 204, 0);
+			return p; }(), false },
+		{ "RTPFB de 4 octets, sans ses deux SSRC", [] {
+			std::vector<BYTE> p;
+			PushValidReceiverReport(p);
+			PushHeader(p, 1, 205, 0);
+			return p; }(), false },
+		{ "PSFB de 4 octets, sans ses deux SSRC", [] {
+			std::vector<BYTE> p;
+			PushValidReceiverReport(p);
+			PushHeader(p, 1, 206, 0);
+			return p; }(), false },
+		{ "SLI : le pictureId cherché dans un cinquième octet", [] {
+			std::vector<BYTE> p;
+			PushHeader(p, RTCPPayloadFeedback::SliceLossIndication, 206, 3);
+			Push32(p, 0x66666666);
+			Push32(p, 0x77777777);
+			Push32(p, 0x89ABCDEF);	//le champ SLI, seul et dernier
+			return p; }(), false },
+		{ "REMB : 255 SSRC annoncés, aucun porté", [] {
+			std::vector<BYTE> p;
+			PushHeader(p, RTCPPayloadFeedback::ApplicationLayerFeeedbackMessage, 206, 4);
+			Push32(p, 0x88888888);
+			Push32(p, 0x99999999);
+			p.insert(p.end(), { 'R', 'E', 'M', 'B', 255, 0x00, 0x01, 0x00 });
+			return p; }(), true },
+		// FIR et NACK (192, 193) ne sont jamais premiers, mais atteignables en second.
+		{ "FIR de 4 octets", [] {
+			std::vector<BYTE> p;
+			PushValidReceiverReport(p);
+			PushHeader(p, 0, 192, 0);
+			return p; }(), false },
+		{ "NACK de 4 octets", [] {
+			std::vector<BYTE> p;
+			PushValidReceiverReport(p);
+			PushHeader(p, 0, 193, 0);
+			return p; }(), false },
+		{ "SDES : un CNAME de 200 octets qui en porte deux", [] {
+			std::vector<BYTE> p;
+			PushValidReceiverReport(p);
+			PushHeader(p, 1, 202, 2);
+			Push32(p, 0xABCDEF01);
+			p.insert(p.end(), { 1, 200, 'a', 'b' });
+			return p; }(), false },
+	};
+
+	for (const LyingPacket& c : cases)
+	{
+		SCOPED_TRACE(c.name);
+		GuardedBuffer guarded(c.bytes.data(), c.bytes.size());
+		ASSERT_TRUE(guarded.IsValid());
+		EXPECT_EXIT({
+			RTCPCompoundPacket* rtcp = RTCPCompoundPacket::Parse(guarded.data(), (DWORD)guarded.Size());
+			if (rtcp && c.dump)
+				rtcp->Dump();
+			delete rtcp;
+			_exit(0);
+		}, ::testing::ExitedWithCode(0), "");
+	}
+}
+
+// ---------------------------------------------------------------------------
 // Le paquet composé lui-même
 // ---------------------------------------------------------------------------
 
@@ -114,101 +230,8 @@ TEST(RtcpCompound, UnSecondSousPaquetTronqueNEstPasLu)
 }
 
 // ---------------------------------------------------------------------------
-// Rapports d'émission / de réception
+// APP
 // ---------------------------------------------------------------------------
-
-// Un SenderReport annonce 8 octets et en fait lire 28 : les six mots
-// (ssrc, NTP, RTP ts, compteurs) sont lus sans que la place ait été vérifiée.
-TEST(RtcpSenderReport, UnEnTeteTropCourtNeFaitPasLireLesCompteurs)
-{
-	std::vector<BYTE> pkt;
-	PushHeader(pkt, 0, 200, 1); //annonce 8 octets
-	Push32(pkt, 0xDEADBEEF);    //...et n'en fournit que 8
-
-	EXPECT_PARSE_NE_DEBORDE_PAS(pkt);
-}
-
-// Le compteur de blocs de rapport est un champ du paquet : 31 blocs annoncés
-// dans un datagramme qui n'en porte aucun ne doivent pas être lus.
-TEST(RtcpSenderReport, LeCompteurDeRapportsNeDepassePasLeDatagramme)
-{
-	std::vector<BYTE> pkt;
-	PushHeader(pkt, 31, 200, 6); //6+1 mots = 28 octets, cohérents...
-	Push32(pkt, 0x11111111);     //ssrc
-	for (int i = 0; i < 5; ++i)  //...mais AUCUN bloc de rapport derrière
-		Push32(pkt, 0);
-
-	EXPECT_PARSE_NE_DEBORDE_PAS(pkt);
-}
-
-// Un ReceiverReport de 4 octets ne porte même pas son SSRC.
-TEST(RtcpReceiverReport, UnPaquetSansSsrcNEstPasLu)
-{
-	std::vector<BYTE> pkt;
-	PushHeader(pkt, 0, 201, 0); //annonce 4 octets, en fournit 4
-
-	EXPECT_PARSE_NE_DEBORDE_PAS(pkt);
-}
-
-// ---------------------------------------------------------------------------
-// BYE
-// ---------------------------------------------------------------------------
-
-// count=31 dans un BYE qui ne porte aucun SSRC : 124 octets seraient lus
-// derrière l'en-tête.
-TEST(RtcpBye, LeCompteurDeSsrcEstBorneParLaTailleRecue)
-{
-	std::vector<BYTE> pkt;
-	PushValidReceiverReport(pkt);
-	PushHeader(pkt, 31, 203, 0);
-
-	EXPECT_PARSE_NE_DEBORDE_PAS(pkt);
-}
-
-// La raison du BYE est préfixée d'une longueur sur un octet : 255 annoncés
-// dans un paquet qui n'en porte qu'un.
-TEST(RtcpBye, LaLongueurDeLaRaisonEstBorneeParLaTailleRecue)
-{
-	std::vector<BYTE> pkt;
-	PushValidReceiverReport(pkt);
-	PushHeader(pkt, 1, 203, 2); //12 octets annoncés
-	Push32(pkt, 0x22222222);    //un ssrc
-	pkt.push_back(255);         //« la raison fait 255 octets »
-	pkt.push_back('x');         //...et il n'y en a qu'un
-	pkt.push_back(0);
-	pkt.push_back(0);
-
-	EXPECT_PARSE_NE_DEBORDE_PAS(pkt);
-}
-
-// ---------------------------------------------------------------------------
-// Extended jitter report
-// ---------------------------------------------------------------------------
-
-TEST(RtcpExtendedJitter, LeCompteurDeGigueEstBorneParLaTailleRecue)
-{
-	std::vector<BYTE> pkt;
-	PushValidReceiverReport(pkt);
-	PushHeader(pkt, 31, 195, 0);
-
-	EXPECT_PARSE_NE_DEBORDE_PAS(pkt);
-}
-
-// ---------------------------------------------------------------------------
-// APP : le cas où la soustraction passe sous zéro
-// ---------------------------------------------------------------------------
-
-// APP lit ssrc + nom (8 octets) puis calcule la taille des données par
-// `packetSize - 12`. Sur un paquet de 4 octets, la soustraction (non signée)
-// donne ~4 Go : c'est la taille du malloc, puis celle du memcpy.
-TEST(RtcpApp, UnPaquetPlusCourtQueSonEnTeteNeProduitPasDeTailleNegative)
-{
-	std::vector<BYTE> pkt;
-	PushValidReceiverReport(pkt);
-	PushHeader(pkt, 0, 204, 0); //APP annoncé en 4 octets
-
-	EXPECT_PARSE_NE_DEBORDE_PAS(pkt);
-}
 
 TEST(RtcpApp, UnPaquetValideRendSesDonnees)
 {
@@ -234,26 +257,6 @@ TEST(RtcpApp, UnPaquetValideRendSesDonnees)
 // Feedback (RTPFB / PSFB)
 // ---------------------------------------------------------------------------
 
-// Les deux SSRC du feedback occupent 8 octets derrière l'en-tête : un paquet
-// de 4 octets n'en porte aucun.
-TEST(RtcpRtpFeedback, UnPaquetSansSsrcNEstPasLu)
-{
-	std::vector<BYTE> pkt;
-	PushValidReceiverReport(pkt);
-	PushHeader(pkt, 1, 205, 0); //RTPFB/NACK annoncé en 4 octets
-
-	EXPECT_PARSE_NE_DEBORDE_PAS(pkt);
-}
-
-TEST(RtcpPayloadFeedback, UnPaquetSansSsrcNEstPasLu)
-{
-	std::vector<BYTE> pkt;
-	PushValidReceiverReport(pkt);
-	PushHeader(pkt, 1, 206, 0); //PSFB/PLI annoncé en 4 octets
-
-	EXPECT_PARSE_NE_DEBORDE_PAS(pkt);
-}
-
 // PLI reste le feedback le plus courant : il doit continuer de passer.
 TEST(RtcpPayloadFeedback, UnePliValideResteParsee)
 {
@@ -272,68 +275,9 @@ TEST(RtcpPayloadFeedback, UnePliValideResteParsee)
 	delete rtcp;
 }
 
-// Un champ SLI fait 4 octets ; le décodage allait chercher son pictureId dans
-// le cinquième.
-TEST(RtcpPayloadFeedback, UnChampSliNeLitPasUnCinquiemeOctet)
-{
-	std::vector<BYTE> pkt;
-	PushHeader(pkt, RTCPPayloadFeedback::SliceLossIndication, 206, 3);
-	Push32(pkt, 0x66666666);
-	Push32(pkt, 0x77777777);
-	Push32(pkt, 0x89ABCDEF); //le champ SLI, seul et dernier
-
-	EXPECT_PARSE_NE_DEBORDE_PAS(pkt);
-}
-
-// REMB est décodé dans le Dump du feedback applicatif : le nombre de SSRC
-// annoncé y sert de borne de boucle sans confrontation à la taille du champ.
-TEST(RtcpPayloadFeedback, UnRembMenteurNeFaitPasLireHorsDuChamp)
-{
-	std::vector<BYTE> pkt;
-	PushHeader(pkt, RTCPPayloadFeedback::ApplicationLayerFeeedbackMessage, 206, 4);
-	Push32(pkt, 0x88888888);
-	Push32(pkt, 0x99999999);
-	pkt.push_back('R'); pkt.push_back('E'); pkt.push_back('M'); pkt.push_back('B');
-	pkt.push_back(255);  //« 255 SSRC suivent »
-	pkt.push_back(0x00); //exposant/mantisse
-	pkt.push_back(0x01);
-	pkt.push_back(0x00); //...et rien derrière
-
-	GuardedBuffer guarded(pkt.data(), pkt.size());
-	ASSERT_TRUE(guarded.IsValid());
-	EXPECT_EXIT({
-		RTCPCompoundPacket* rtcp = RTCPCompoundPacket::Parse(guarded.data(), (DWORD)guarded.Size());
-		if (rtcp)
-		{
-			//Le Dump est le chemin qui décode REMB.
-			rtcp->Dump();
-			delete rtcp;
-		}
-		_exit(0);
-	}, ::testing::ExitedWithCode(0), "");
-}
-
 // ---------------------------------------------------------------------------
-// FIR / NACK (types 192 et 193 : jamais premiers, mais atteignables en second)
+// NACK
 // ---------------------------------------------------------------------------
-
-TEST(RtcpFullIntraRequest, UnPaquetSansSsrcNEstPasLu)
-{
-	std::vector<BYTE> pkt;
-	PushValidReceiverReport(pkt);
-	PushHeader(pkt, 0, 192, 0);
-
-	EXPECT_PARSE_NE_DEBORDE_PAS(pkt);
-}
-
-TEST(RtcpNack, UnPaquetTropCourtNEstPasLu)
-{
-	std::vector<BYTE> pkt;
-	PushValidReceiverReport(pkt);
-	PushHeader(pkt, 0, 193, 0);
-
-	EXPECT_PARSE_NE_DEBORDE_PAS(pkt);
-}
 
 // L'aller-retour prouve que les champs sont aux bons décalages : NACK plaçait
 // son BLP à l'offset 2 en lecture et à l'offset 6 en écriture.
@@ -360,20 +304,6 @@ TEST(RtcpNack, LesChampsSeRelisentLaOuIlsSontEcrits)
 // SDES
 // ---------------------------------------------------------------------------
 
-TEST(RtcpSdes, UneDescriptionTronqueeNEstPasLue)
-{
-	std::vector<BYTE> pkt;
-	PushValidReceiverReport(pkt);
-	PushHeader(pkt, 1, 202, 2); //12 octets annoncés
-	Push32(pkt, 0xABCDEF01);    //ssrc de la description
-	pkt.push_back(1);           //item CNAME
-	pkt.push_back(200);         //« 200 octets »
-	pkt.push_back('a');         //...et il y en a deux
-	pkt.push_back('b');
-
-	EXPECT_PARSE_NE_DEBORDE_PAS(pkt);
-}
-
 TEST(RtcpSdes, UnCnameValideEstLu)
 {
 	std::vector<BYTE> pkt;
@@ -395,4 +325,49 @@ TEST(RtcpSdes, UnCnameValideEstLu)
 	EXPECT_EQ(0xABCDEF01u, desc->GetSSRC());
 	EXPECT_EQ(4, desc->GetItem(0)->GetSize());
 	delete rtcp;
+}
+
+// ---------------------------------------------------------------------------
+// IsRTCP et la garde de niveau compound
+// ---------------------------------------------------------------------------
+
+TEST(RtcpAdversarial, IsRtcpRejectsTooShort)
+{
+	BYTE b[3] = {0x80, 200, 0};  // < sizeof(rtcp_common_t) (4 octets)
+	EXPECT_FALSE(RTCPCompoundPacket::IsRTCP(b, sizeof(b)));
+}
+
+TEST(RtcpAdversarial, IsRtcpRejectsWrongVersion)
+{
+	BYTE b[8] = {0};
+	b[0] = 0x40; b[1] = 200;     // V=1, pt=SR
+	EXPECT_FALSE(RTCPCompoundPacket::IsRTCP(b, sizeof(b)));
+}
+
+TEST(RtcpAdversarial, IsRtcpRejectsPtOutOfRange)
+{
+	BYTE b[8] = {0};
+	b[0] = 0x80;
+	b[1] = 100;  EXPECT_FALSE(RTCPCompoundPacket::IsRTCP(b, sizeof(b))); // < 200
+	b[1] = 207;  EXPECT_FALSE(RTCPCompoundPacket::IsRTCP(b, sizeof(b))); // > 206
+}
+
+TEST(RtcpAdversarial, ParseNonRtcpReturnsNull)
+{
+	BYTE b[8] = {0};
+	b[0] = 0x80; b[1] = 96;      // ressemble à du RTP, pas du RTCP
+	EXPECT_EQ(RTCPCompoundPacket::Parse(b, sizeof(b)), nullptr);
+}
+
+// En-tête RTCP valide (V=2, pt=SR) mais champ length démesuré : Parse doit
+// renvoyer NULL ("Wrong rtcp packet size") sans lire au-delà du buffer.
+TEST(RtcpAdversarial, ParseRejectsLengthOverflow)
+{
+	BYTE b[8] = {0};
+	b[0] = 0x80; b[1] = 200;     // V=2, SenderReport
+	b[2] = 0xFF; b[3] = 0xFF;    // length = 0xFFFF mots -> ~256 Ko annoncés
+	ASSERT_TRUE(RTCPCompoundPacket::IsRTCP(b, sizeof(b)));
+	RTCPCompoundPacket* c = RTCPCompoundPacket::Parse(b, sizeof(b));
+	EXPECT_EQ(c, nullptr) << "longueur RTCP débordante non rejetée";
+	delete c; // no-op si nullptr
 }

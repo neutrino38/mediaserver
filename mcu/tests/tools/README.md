@@ -4,7 +4,8 @@ Ce répertoire porte de quoi **exécuter et dépouiller** une séance de mesure 
 contrôle de débit : dégradation du lien en réception, en émission, et campagne
 d'interopérabilité (voir plus bas). Les mécanismes mesurés sont décrits dans
 [`docs/RATE-CONTROL.md`](../../../docs/RATE-CONTROL.md). Il ne contient aucun
-test unitaire : la suite gtest est `mcu/tests/test_rate_control.cpp`, jouée par
+test unitaire : les tests gtest sont dans `mcu/tests/test_remote_rate_estimator.cpp`,
+`test_overuse_detector.cpp` et `test_remb_throttler.cpp`, joués par
 `make check-ratecontrol`.
 
 | fichier | rôle |

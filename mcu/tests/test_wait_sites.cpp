@@ -1,23 +1,20 @@
 /**
- * test_wait_sites.cpp — caractérisation des sites qui réimplémentent le motif
- * d'attente à la main (wait-primitive-unification), AVANT leur conversion vers
- * les primitives Wait/WaitQueue. Ces tests fixent le comportement observable
- * par l'API publique ; ils doivent passer À L'IDENTIQUE après conversion.
+ * test_wait_sites.cpp — les sites bâtis sur les primitives d'attente
+ * (::Wait, Worker), vus par leur API publique.
  *
- * Sites couverts (les plus simples/testables) :
  *   - XmlEventQueue (xmlstreaminghandler) : file d'événements du long-poll
- *     XML-RPC. SÉMANTIQUE PIÈGE à préserver : WaitForEvent rend true MÊME sur
+ *     XML-RPC. SÉMANTIQUE PIÈGE, figée : WaitForEvent rend true MÊME sur
  *     timeout (c'est ce qui déclenche le keep-alive « \r\n » du long-poll) ;
  *     false SEULEMENT si annulée à l'ENTRÉE — un Cancel pendant l'attente rend
  *     true une dernière fois, puis false à l'appel suivant.
  *   - VideoPipe : pont poussé/tiré entre mixeur et encodeur vidéo. SÉMANTIQUE
- *     PIÈGE : sur timeout sans nouvelle image, GrabFrame RELIVRE la dernière
- *     trame (gel d'image plutôt que famine — l'encodeur continue de cadencer) ;
- *     End() pendant un grab rend encore `last`, le NULL n'arrive qu'au grab
- *     suivant.
- *   - RTPMultiplexerSmoother : lissage de l'émission RTP — les paquets d'une
- *     trame sont émis étalés sur sa durée (SetSendingTime cumulés), observé
- *     ici par un Joinable::Listener factice.
+ *     PIÈGE, figée : sur timeout sans nouvelle image, GrabFrame RELIVRE la
+ *     dernière trame (gel d'image plutôt que famine — l'encodeur continue de
+ *     cadencer) ; End() pendant un grab rend encore `last`, le NULL n'arrive
+ *     qu'au grab suivant.
+ *   - RTPMultiplexerSmoother (Worker) : lissage de l'émission RTP — les
+ *     paquets d'une trame sont émis étalés sur sa durée (SetSendingTime
+ *     cumulés), observé ici par un Joinable::Listener factice.
  *
  * Les seuils temporels sont larges pour rester déterministes sous charge.
  */

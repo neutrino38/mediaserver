@@ -123,7 +123,7 @@ Relevé dans le sous-module, à reproduire ou à corriger en connaissance de cau
   depuis la table des profils d'adressage. BFCP n'a pas à la calculer.
 - **Tests** : tout `mcu/tests/test_*.cpp` est ramassé par `make check`, lié
   contre tout `$(OBJS)`. Le modèle pour un parseur binaire est
-  `test_rtcp_hardening.cpp` : octets bruts, page de garde `GuardedBuffer`,
+  `test_rtcp.cpp` : octets bruts, page de garde `GuardedBuffer`,
   `EXPECT_EXIT`. `test_bfcp_dualstack.cpp` teste aujourd'hui **libbfcp** et
   inclut `BFCPconnection.h` : il tombe avec le sous-module et doit être réécrit
   contre le transport interne.
@@ -373,7 +373,7 @@ Deux défauts trouvés en écrivant le lot, corrigés :
   attributs, octets attendus écrits à la main pour un FloorRequest, un
   FloorRequestStatus complet et un HelloAck, comparés à la RFC.
 - `test_bfcp_codec_hardening.cpp`, suite adverse sur le modèle de
-  `test_rtcp_hardening.cpp` : chaque règle de robustesse de la section 4.1 a un
+  `test_rtcp.cpp` : chaque règle de robustesse de la section 4.1 a un
   test qui échoue si elle est violée, derrière une page de garde.
 
 Deux points que le lot a fixés, et qui ne se devinent pas :

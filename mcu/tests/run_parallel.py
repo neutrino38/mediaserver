@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Run the gtest suite in parallel processes, one test suite never split.
+"""Run the gtest suite in parallel processes.
 
 Usage: run_parallel.py BINARY WORKDIR [--jobs N] [-- extra gtest arguments]
 
-The suites of one batch run in one process, so the tests of a suite keep their
-order and never overlap: a suite may own a fixed port or a fixed file. Batches
-are balanced on the durations of the previous run, kept in WORKDIR/timings.json.
+A suite longer than a batch is split test by test, so a test must pass alone in
+its process: no fixed port (tests/freeport.h), no fixed file, no state left by
+a previous test. Batches are balanced on the durations of the previous run,
+kept per test in WORKDIR/timings.json.
 """
 
 import argparse
@@ -30,28 +31,42 @@ def list_suites(binary, extra):
             suites[current] = []
         elif current is not None:
             suites[current].append(line.split()[0])
-    run_disabled = "--gtest_also_run_disabled_tests" in extra
-    return {
-        suite: tests for suite, tests in suites.items()
-        if run_disabled or (not suite.startswith("DISABLED_")
-                            and any(not t.startswith("DISABLED_") for t in tests))
-    }
+    if "--gtest_also_run_disabled_tests" in extra:
+        return suites
+    enabled = {}
+    for suite, tests in suites.items():
+        tests = [t for t in tests if not t.startswith("DISABLED_")]
+        if tests and not suite.startswith("DISABLED_"):
+            enabled[suite] = tests
+    return enabled
 
 
 def make_batches(suites, timings, jobs):
-    # A process start costs about 0.4 s: small suites share a batch, and no
-    # batch is made longer than the longest suite or a third of a worker's
-    # share. Longest suite first, each into the lightest batch.
+    # A batch lasts a worker's share, or the longest test if that is longer:
+    # never more batches than workers, so no batch waits for a free one. Only
+    # a suite longer than a batch is split, into its tests; the others stay
+    # whole, a process start costing about 0.4 s. Longest unit first, each
+    # into the lightest batch. A unit is a gtest filter: "Suite.*" or
+    # "Suite.Test".
     known = [t for t in timings.values() if t > 0]
-    default = sum(known) / len(known) if known else 0.5
-    cost = {s: max(timings.get(s, default), 0.01) for s in suites}
+    default = sum(known) / len(known) if known else 0.2
+    cost = {s + "." + t: max(timings.get(s + "." + t, default), 0.01)
+            for s, tests in suites.items() for t in tests}
     total = sum(cost.values())
-    target = max(max(cost.values()), total / (jobs * 3))
+    target = max(max(cost.values()), total / jobs)
+    units = {}
+    for suite, tests in suites.items():
+        names = [suite + "." + t for t in tests]
+        wall = sum(cost[n] for n in names)
+        if wall > target:
+            units.update((n, cost[n]) for n in names)
+        else:
+            units[suite + ".*"] = wall
     batches = [[0.0, []] for _ in range(max(1, math.ceil(total / target)))]
-    for suite in sorted(suites, key=lambda s: -cost[s]):
+    for unit in sorted(units, key=lambda u: -units[u]):
         lightest = min(batches, key=lambda b: b[0])
-        lightest[0] += cost[suite]
-        lightest[1].append(suite)
+        lightest[0] += units[unit]
+        lightest[1].append(unit)
     return sorted((b for b in batches if b[1]), key=lambda b: -b[0])
 
 
@@ -68,7 +83,8 @@ def main():
     timings_path = os.path.join(args.workdir, "timings.json")
     try:
         with open(timings_path) as f:
-            timings = json.load(f)
+            timings = {k: v for k, v in json.load(f).items()
+                       if "." in k and isinstance(v, (int, float))}
     except (OSError, ValueError):
         timings = {}
 
@@ -92,7 +108,7 @@ def main():
             env = dict(os.environ, GTEST_MCU_LOG=base + ".log")
             out = open(base + ".out", "w")
             process = subprocess.Popen(
-                [binary, "--gtest_filter=" + ":".join(s + ".*" for s in members),
+                [binary, "--gtest_filter=" + ":".join(members),
                  "--gtest_output=json:" + base + ".json"] + args.extra,
                 stdout=out, stderr=subprocess.STDOUT, env=env)
             running.append((process, out, base, members))
@@ -113,8 +129,8 @@ def main():
             if report:
                 tests += report.get("tests", 0)
                 for suite in report.get("testsuites", []):
-                    timings[suite["name"]] = float(suite["time"].rstrip("s"))
                     for test in suite.get("testsuite", []):
+                        timings[suite["name"] + "." + test["name"]] = float(test["time"].rstrip("s"))
                         if test.get("failures"):
                             failures.append(suite["name"] + "." + test["name"])
             if process.returncode != 0:

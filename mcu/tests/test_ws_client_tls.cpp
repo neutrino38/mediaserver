@@ -40,6 +40,7 @@
 
 #include "websocketserver.h"
 #include "wstlsfixture.h"
+#include "freeport.h"
 
 namespace {
 
@@ -199,7 +200,7 @@ bool WaitFor(const std::function<bool()>& until, int timeoutMs = 5000)
 class TlsServerFixture
 {
 public:
-	bool Start(int firstPort)
+	bool Start()
 	{
 		handler = std::make_shared<RecordingEchoHandler>();
 		server.AddHandler("/echo", handler.get());
@@ -208,9 +209,9 @@ public:
 		server.SetSecure(true, WsTlsTestCertificate::CertFile().c_str(),
 				       WsTlsTestCertificate::KeyFile().c_str());
 
-		for (int p = firstPort; p < firstPort+50 && !port; ++p)
-			if (server.Init(p))
-				port = p;
+		const int p = testnet::FreePort(AF_INET6);
+		if (p && server.Init(p))
+			port = p;
 
 		return port && WaitForListener(port);
 	}
@@ -248,7 +249,7 @@ TEST(WsClientTls, UneUrlWssSOuvreEtLEchoRevient)
 		GTEST_SKIP() << "Certificat de test non generable";
 
 	TlsServerFixture fixture;
-	if (!fixture.Start(39500))
+	if (!fixture.Start())
 		GTEST_SKIP() << "Aucun port loopback disponible (sandbox réseau ?)";
 
 	WebSocketTlsTransport::SetClientConfig(false, "");
@@ -278,7 +279,7 @@ TEST(WsClientTls, UnCertificatInconnuFermeLaJambe)
 		GTEST_SKIP() << "Certificat de test non generable";
 
 	TlsServerFixture fixture;
-	if (!fixture.Start(39550))
+	if (!fixture.Start())
 		GTEST_SKIP() << "Aucun port loopback disponible (sandbox réseau ?)";
 
 	//Magasin du système seul : notre autorité y est inconnue
@@ -304,7 +305,7 @@ TEST(WsClientTls, LAutoriteDonneeValideUneAdresseLitterale)
 		GTEST_SKIP() << "Certificat de test non generable";
 
 	TlsServerFixture fixture;
-	if (!fixture.Start(39600))
+	if (!fixture.Start())
 		GTEST_SKIP() << "Aucun port loopback disponible (sandbox réseau ?)";
 
 	WebSocketTlsTransport::SetClientConfig(true, WsTlsTestCertificate::CaFile());
@@ -330,7 +331,7 @@ TEST(WsClientTls, UneAutoriteIllisibleEchoueTOutDeSuite)
 		GTEST_SKIP() << "Certificat de test non generable";
 
 	TlsServerFixture fixture;
-	if (!fixture.Start(39650))
+	if (!fixture.Start())
 		GTEST_SKIP() << "Aucun port loopback disponible (sandbox réseau ?)";
 
 	//La CONFIGURATION elle-même refuse : c'est ce qui permet à main() de ne pas
