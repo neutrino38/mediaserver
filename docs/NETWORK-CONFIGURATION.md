@@ -362,7 +362,8 @@ convient pas.
   écrire ;
 - **rien sur la durée** : la découverte a lieu **au démarrage**, et l'adresse
   annoncée est ensuite figée. Si votre adresse publique change, il faut
-  redémarrer le service.
+  redémarrer le service. Le contrôle périodique (§7) détecte ce changement,
+  mais ne le corrige pas.
 
 ### Variante historique (toujours acceptée)
 
@@ -577,6 +578,33 @@ tcpdump -ni any udp portrange 49152-65535 -c 20
 Aucun paquet entrant pendant un appel actif = le correspondant n'atteint pas le
 serveur : adresse annoncée fausse, ou plage UDP fermée en entrée.
 
+### Contrôle périodique du chemin public
+
+Le serveur peut vérifier lui-même, à intervalle régulier, ses adresses
+publiques. Il est désactivé par défaut. Pour l'activer :
+
+```toml
+[network]
+stun_check_secs = 60
+stun_server = "stun.exemple.fr:3478"
+```
+
+Toutes les 60 s, pour `publicv4` et `publicv6` s'ils sont disponibles, le
+serveur ouvre une session RTP sur un port de la plage. Il envoie une requête
+STUN à `stun_server`. Il compare ensuite l'adresse et le port vus par ce
+serveur avec ce que le SDP annonce.
+
+Le résultat se lit dans `/status/general`, bloc `network.publicConnectivity` :
+
+```sh
+curl -s http://172.16.0.5:8080/status/general | jq .network.publicConnectivity
+```
+
+Les états possibles et leur sens sont décrits dans
+`docs/reference/status-http.md` §3.10. La sonde prouve que le média **sort**
+et qu'il est vu à la bonne adresse. Elle ne prouve pas que le trafic entrant
+non sollicité est autorisé.
+
 ---
 
 ## 8. Diagnostic
@@ -587,7 +615,8 @@ serveur : adresse annoncée fausse, ou plage UDP fermée en entrée.
 | Idem, et le journal montre `bind` = `annoncee` = une adresse privée | NAT non déclaré | idem |
 | Le correspondant **reçoit** mais le serveur ne reçoit rien | Plage UDP RTP fermée en entrée sur le pare-feu | Ouvrir `49152–65535/udp` (ou la plage réglée) |
 | Média muet alors que l'adresse annoncée est bonne | NAT qui translate aussi les **ports** | Passer le routeur en NAT 1:1 ; `nat = "auto"` le détecte et refuse de démarrer |
-| Le média marchait, puis plus après un changement d'IP publique | L'adresse annoncée est figée au démarrage | Redémarrer le service |
+| Le média marchait, puis plus après un changement d'IP publique | L'adresse annoncée est figée au démarrage | Redémarrer le service. Avec `stun_check_secs`, le statut le signale par `address-mismatch` |
+| `publicConnectivity` dit `unreachable` | La sortie UDP depuis la plage RTP est bloquée, ou le serveur STUN est tombé | Vérifier le pare-feu en sortie et `stun_server` |
 | Le serveur **refuse de démarrer** | Voir §9 | — |
 | Le contrôleur ne joint plus l'API sur `127.0.0.1:8080` | `internal_ip` a restreint l'API au réseau interne | Viser l'adresse interne |
 | Tous les appels échouent avec « profil indisponible » | Le contrôleur demande un profil non configuré | Configurer l'adresse correspondante, ou corriger le contrôleur ; `GetNetworkProfiles` dit ce qui existe |
@@ -629,7 +658,8 @@ Toutes ces clés vivent dans `/etc/mediaserver/mediaserver.toml`.
 |---|---|---|---|
 | `[network]` | `public_ip = ["<ip>", …]` | `[]` : auto-détectée | Adresse du côté extérieur. Liée si la machine la porte, annoncée dans le SDP. Littéral IPv4 ou IPv6, ou nom d'hôte. Au plus une adresse par famille. |
 | `[network]` | `nat = "<ip>"` \| `"auto"` | `""` : aucune | Adresse publique vue de l'extérieur, quand `public_ip` porte l'adresse locale d'une machine nattée. IPv4 seulement. `"auto"` la découvre par STUN et vérifie le 1:1. |
-| `[network]` | `stun_server = "<hôte[:port]>"` | `"stun.l.google.com:19302"` | Serveur interrogé par `nat = "auto"`. À remplacer par le vôtre en production. |
+| `[network]` | `stun_server = "<hôte[:port]>"` | `"stun.l.google.com:19302"` | Serveur interrogé par `nat = "auto"` et par `stun_check_secs`. À remplacer par le vôtre en production. |
+| `[network]` | `stun_check_secs = <s>` | `0` : désactivé | Intervalle du contrôle périodique des adresses publiques par STUN (§7). Résultat dans `/status/general`. |
 | `[network]` | `internal_ip = ["<ip>", …]` | `[]` : aucune | Adresse du côté interne. Littéral IP, au plus une adresse par famille. Doit être portée par la machine ; privée en IPv4. **Restreint l'API de contrôle à cette adresse.** |
 | `[network]` | `public_if = "<nom>"` | `""` : aucune | Interface du côté extérieur : son adresse est lue au démarrage. `public_ip` l'emporte, famille par famille. |
 | `[network]` | `public_family = "v4"` \| `"v6"` \| `"both"` | `"v4"` | Familles lues sur `public_if`. `"both"` exige les deux. |
@@ -656,7 +686,9 @@ certificats WebSocket/DTLS) sont décrits dans l'exemple commenté
 - **pas de NAT à traduction de ports**. Le serveur annonce des ports : seul le NAT
   1:1 est exploitable ;
 - **pas de re-découverte en cours de route.** L'adresse publique est déterminée au
-  démarrage et figée ensuite. Une adresse dynamique impose un redémarrage ;
+  démarrage et figée ensuite. Une adresse dynamique impose un redémarrage. Le
+  contrôle périodique (`stun_check_secs`) détecte le changement, sans changer
+  l'adresse annoncée ;
 - **pas plusieurs adresses du même côté et de la même famille** (deux cartes sur le
   même réseau extérieur). Un profil, une adresse ;
 - **pas de serveur TURN intégré.** Le mediaserver est joignable directement ou ne

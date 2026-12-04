@@ -18,6 +18,7 @@
 #include "addressprofiles.h"
 #include "interfaceaddresses.h"
 #include "stunclient.h"
+#include "publicconnectivity.h"
 #include <signal.h>
 #include <limits.h>
 #include <string.h>
@@ -545,6 +546,7 @@ int main(int argc,char **argv)
 	//Le client du speech-server : ses flux passent par le réacteur de wsServer.
 	//Déclaré ici, avant le premier goto server_init_failed.
 	SpeechService	speech(wsServer,config->speechUrl,config->speechStreamingUrl,config->speechAccount);
+	PublicConnectivity connectivity(config->stunServer,config->stunCheckSecs);
 
 #ifdef MOTELI
 	McuRabbitServer rqServer(config->moteliHost.empty() ? NULL : config->moteliHost.c_str(), config->moteliQueue.c_str());
@@ -569,7 +571,7 @@ int main(int argc,char **argv)
 	geventHandlers[1] = &xmleventmcu;
 	
 	//And default status hanlder
-	StatusHandler status(&mcu,&jsr309Manager,startedAt,config->eventQueueExpiresSecs,&speech);
+	StatusHandler status(&mcu,&jsr309Manager,startedAt,config->eventQueueExpiresSecs,&speech,&connectivity);
 
 	//Init de mcu
 	mcu.Init(&xmleventmcu,config->eventQueueExpiresSecs);
@@ -656,6 +658,7 @@ int main(int argc,char **argv)
 	//Après wsServer.Init : les flux speech sont des connexions sortantes de son
 	//réacteur, et la configuration TLS cliente est posée plus haut.
 	speech.Start();
+	connectivity.Start();
 
 #ifdef MOTELI
 	if(!config->moteliHost.empty()) rqServer.Start(&rqHandler);
@@ -667,6 +670,7 @@ server_init_failed:
 	//Avant le réacteur : ni jeton ni connexion sortante ne doivent viser un
 	//serveur arrêté. Les flux encore tenus par des sessions sont fermés ici.
 	speech.End();
+	connectivity.End();
 	wsServer.End();
 	//End the rtmp server
 	rtmpServer.End();

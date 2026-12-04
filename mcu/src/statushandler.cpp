@@ -172,16 +172,81 @@ const char* YesNo(bool v)
 	return v ? "oui" : "non";
 }
 
+// null until a verdict exists: a supervision must not read "down" from a
+// check that is off or has not run yet.
+std::string RenderConnectivityJSON(const PublicConnectivity::State& state)
+{
+	bool ok = !state.probes.empty();
+	for (const PublicConnectivity::Probe& p : state.probes)
+		ok = ok && p.state == "ok";
+
+	std::string out = "{\"enabled\":" + JsonBool(state.enabled);
+	out += ",\"intervalSecs\":"	+ JsonInt(state.intervalSecs);
+	out += ",\"stunServer\":"	+ JsonString(state.stunServer);
+	out += ",\"ok\":"		+ (state.enabled && !state.probes.empty() ? JsonBool(ok) : std::string("null"));
+	out += ",\"probes\":[";
+	for (size_t i=0; i<state.probes.size(); i++)
+	{
+		const PublicConnectivity::Probe& p = state.probes[i];
+		const bool mapped = !p.mappedAddress.empty();
+
+		if (i)
+			out += ",";
+		out += "{\"profile\":"		+ JsonString(p.profile);
+		out += ",\"state\":"		+ JsonString(p.state);
+		out += ",\"reason\":"		+ (p.reason.empty() ? std::string("null") : JsonString(p.reason));
+		out += ",\"checkedAt\":"	+ JsonString(IsoUtc(p.checkedAt));
+		out += ",\"stunServer\":"	+ JsonString(p.stunServer);
+		out += ",\"announcedAddress\":" + JsonString(p.announcedAddress);
+		out += ",\"localPort\":"	+ JsonInt(p.localPort);
+		out += ",\"mappedAddress\":"	+ (mapped ? JsonString(p.mappedAddress) : std::string("null"));
+		out += ",\"mappedPort\":"	+ (mapped ? JsonInt(p.mappedPort) : std::string("null"));
+		out += "}";
+	}
+	out += "]}";
+	return out;
+}
+
+std::string RenderConnectivityText(const PublicConnectivity::State& state)
+{
+	char buf[1024];
+
+	if (!state.enabled)
+		return "  connectivite   desactivee ([network] stun_check_secs = 0)\n";
+
+	snprintf(buf,sizeof(buf),"  connectivite   STUN toutes les %d s via %s\n",
+		state.intervalSecs,state.stunServer.c_str());
+	std::string out = buf;
+
+	if (state.probes.empty())
+		return out + "                 premier controle en cours\n";
+
+	for (const PublicConnectivity::Probe& p : state.probes)
+	{
+		if (p.state == "ok")
+			snprintf(buf,sizeof(buf),"                 %-11s ok, port RTP %d vu en %s:%d (%s)\n",
+				p.profile.c_str(),p.localPort,p.mappedAddress.c_str(),p.mappedPort,
+				IsoUtc(p.checkedAt).c_str());
+		else
+			snprintf(buf,sizeof(buf),"                 %-11s %s : %s (%s)\n",
+				p.profile.c_str(),p.state.c_str(),p.reason.c_str(),
+				IsoUtc(p.checkedAt).c_str());
+		out += buf;
+	}
+	return out;
+}
+
 } // namespace
 
 /**************************************
 * StatusHandler
 *************************************/
 StatusHandler::StatusHandler(MCU *mcu,JSR309Manager *jsr309,time_t startedAt,int eventQueueExpiresSecs,
-			     SpeechService *speech) :
+			     SpeechService *speech,PublicConnectivity *connectivity) :
 	mcu(mcu),
 	jsr309(jsr309),
 	speech(speech),
+	connectivity(connectivity),
 	startedAt(startedAt),
 	eventQueueExpiresSecs(eventQueueExpiresSecs)
 {
@@ -331,6 +396,8 @@ void StatusHandler::Collect(Info& info,time_t now)
 	//controleur doit respecter pour que ses sessions survivent.
 	info.eventQueueExpiresSecs = eventQueueExpiresSecs;
 
+	info.publicConnectivity = connectivity ? connectivity->GetState() : PublicConnectivity::State();
+
 	info.conferences	= 0;
 	info.participants	= 0;
 	if (mcu)
@@ -435,6 +502,7 @@ std::string StatusHandler::RenderJSON(const Info& info)
 	out += ",\"websocketUrl\":"	+ JsonString(info.webSocketUrl);
 	out += ",\"moteli\":"		+ JsonBool(info.moteli);
 	out += ",\"eventQueueExpiresSecs\":" + JsonInt(info.eventQueueExpiresSecs);
+	out += ",\"publicConnectivity\":" + RenderConnectivityJSON(info.publicConnectivity);
 	out += "}";
 
 	out += ",\"load\":{";
@@ -582,6 +650,7 @@ std::string StatusHandler::RenderText(const Info& info)
 	snprintf(buf,sizeof(buf),"  MOTELI         %s\n",
 		info.moteli ? "compile" : "non compile");
 	out += buf;
+	out += RenderConnectivityText(info.publicConnectivity);
 
 	out += "\nCharge\n";
 	snprintf(buf,sizeof(buf),"  conferences    %d (%d participants)\n",

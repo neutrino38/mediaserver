@@ -49,6 +49,7 @@ void ReadNetwork(ConfigSection network, MediaserverConfig& config)
 		network.Fail("nat", "'network.nat' must be \"auto\" or an IPv4 address literal");
 
 	network.String("stun_server", config.stunServer, false);
+	network.Int("stun_check_secs", config.stunCheckSecs, 0, 86400);
 
 	network.String("default_profile", config.defaultProfile, false);
 	AddressProfiles::Id id;

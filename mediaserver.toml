@@ -84,6 +84,12 @@
 #nat = ""
 # Serveur STUN interrogé par nat = "auto", hôte[:port].
 #stun_server = "stun.l.google.com:19302"
+# Contrôle de la connectivité publique, en secondes : 0 le désactive.
+# À chaque tour, le serveur ouvre une session RTP sur chaque profil public
+# (publicv4, publicv6) et envoie une requête STUN à stun_server.
+# Le résultat est publié dans /status/general (network.publicConnectivity).
+# Exemple : stun_check_secs = 60
+#stun_check_secs = 0
 # Profil d'un appel qui n'en demande aucun :
 # publicv4, publicv6, internalv4 ou internalv6.
 #default_profile = "publicv4"

@@ -43,6 +43,8 @@ struct MediaserverConfig
 	std::string	internalFamily = "v4";
 	std::string	nat;
 	std::string	stunServer = "stun.l.google.com:19302";
+	// 0: the periodic public connectivity check is off.
+	int		stunCheckSecs = 0;
 	// Empty: the file does not choose, AddressProfiles keeps publicv4.
 	std::string	defaultProfile;
 

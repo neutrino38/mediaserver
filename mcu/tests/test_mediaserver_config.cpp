@@ -270,7 +270,7 @@ TEST(MediaserverConfig, TheShippedExampleDocumentsEveryKeyWithItsDefault)
 	const std::regex commentedKey("^#([a-z_]+ = .*)$", std::regex::multiline);
 	const std::string uncommented = std::regex_replace(example, commentedKey, "$1");
 	const size_t keys = std::distance(std::sregex_iterator(example.begin(), example.end(), commentedKey), std::sregex_iterator());
-	EXPECT_EQ(30u, keys) << "a key is missing from the shipped example";
+	EXPECT_EQ(31u, keys) << "a key is missing from the shipped example";
 
 	auto config = Parse(uncommented, error);
 	ASSERT_TRUE(config) << error;
@@ -280,6 +280,7 @@ TEST(MediaserverConfig, TheShippedExampleDocumentsEveryKeyWithItsDefault)
 	EXPECT_EQ(defaults.rtpMinPort, config->rtpMinPort);
 	EXPECT_EQ(defaults.rtpMaxPort, config->rtpMaxPort);
 	EXPECT_EQ(defaults.stunServer, config->stunServer);
+	EXPECT_EQ(defaults.stunCheckSecs, config->stunCheckSecs);
 	EXPECT_EQ(defaults.hwaccel, config->hwaccel);
 	EXPECT_EQ(defaults.vadPeriodMs, config->vadPeriodMs);
 	EXPECT_EQ(defaults.eventQueueExpiresSecs, config->eventQueueExpiresSecs);
