@@ -7,17 +7,15 @@
  * Côté MCU, le `queueId` est porté par la CONFÉRENCE (`MCU::ConferenceEntry`) :
  * la portée du nettoyage suit donc le découpage des files choisi par le
  * contrôleur — une file par conférence les isole, une file partagée les emporte
- * ensemble. Ces tests figent :
+ * ensemble. Ces tests figent ce que `mcu.cpp` apporte à la politique commune :
  *   - file non lue → conférence détruite, tag libéré, file détruite ;
- *   - `EventQueueDelete` explicite → délai de grâce ARMÉ, pas de destruction
- *     immédiate, puis destruction à l'échéance ;
+ *   - une référence en vol survit à la destruction ;
  *   - conférence sans file (queueId 0, cas MOTELI) jamais balayée ;
- *   - délai 0 = désarmé (comportement historique) ;
- *   - `End()` joint le balayeur.
+ *   - `End()` joint le balayeur et libère les tags.
  *
- * La couche « vitalité de la file » elle-même (Attach/Detach/IsPolled,
- * GetIdleQueues) est testée dans test_jsr309_session_expiry.cpp : elle est
- * commune aux deux API.
+ * La politique elle-même (vitalité de la file, grâce armée par
+ * `EventQueueDelete`, délai 0 désarmé) vit dans `eventqueuesweeper.h` et est
+ * testée une fois, dans test_jsr309_session_expiry.cpp.
  */
 #include <gtest/gtest.h>
 
@@ -123,53 +121,6 @@ TEST(McuConferenceExpiry, InFlightReferenceSurvivesExpiry)
 	held.reset();
 }
 
-// EventQueueDelete explicite : la conférence N'EST PAS détruite sur le coup —
-// le balayeur arme le délai de grâce (précision mainteneur 2026-08-11), pour
-// laisser au contrôleur une chance de se reconnecter.
-TEST(McuConferenceExpiry, DeleteEventQueueArmsGracePeriodInsteadOfDeleting)
-{
-	XmlStreamingHandler handler;
-	MCU mcu;
-
-	//Expiration désarmée : rien ne doit détruire la conférence
-	mcu.Init(&handler,0);
-
-	int queueId = mcu.CreateEventQueue();
-	int confId = mcu.CreateConference(L"grace",queueId);
-
-	ASSERT_TRUE(mcu.DeleteEventQueue(queueId));
-
-	EXPECT_FALSE(QueueExists(handler,queueId));
-
-	std::shared_ptr<MultiConf> conf;
-	EXPECT_TRUE(mcu.GetConferenceRef(confId,conf));
-	conf.reset();
-
-	mcu.End();
-}
-
-// ... et à l'échéance du délai, la conférence part.
-TEST(McuConferenceExpiry, OrphanConferenceDiesWhenGracePeriodElapses)
-{
-	XmlStreamingHandler handler;
-	MCU mcu;
-
-	mcu.Init(&handler,1);
-
-	int queueId = mcu.CreateEventQueue();
-	int confId = mcu.CreateConference(L"orpheline",queueId);
-
-	ASSERT_TRUE(mcu.DeleteEventQueue(queueId));
-
-	//Un tour arme le délai, un autre l'échoit
-	EXPECT_TRUE(WaitFor(8000,[&] {
-		std::shared_ptr<MultiConf> c;
-		return mcu.GetConferenceRef(confId,c) == 0;
-	}));
-
-	mcu.End();
-}
-
 // Conférence sans file (queueId 0) : jamais balayée. C'est le cas du chemin
 // MOTELI/RabbitMQ, où eventListenerId vaut 0 par défaut — son nettoyage reste
 // à concevoir (§7.5), il ne doit surtout pas être fait par ce balayeur.
@@ -187,27 +138,6 @@ TEST(McuConferenceExpiry, ConferenceWithoutQueueIsNeverSwept)
 
 	std::shared_ptr<MultiConf> conf;
 	EXPECT_TRUE(mcu.GetConferenceRef(confId,conf));
-	conf.reset();
-
-	mcu.End();
-}
-
-// Délai 0 = mécanisme désarmé : comportement historique strictement inchangé.
-TEST(McuConferenceExpiry, ZeroGraceDisablesTheSweeper)
-{
-	XmlStreamingHandler handler;
-	MCU mcu;
-
-	mcu.Init(&handler,0);
-
-	int queueId = mcu.CreateEventQueue();
-	int confId = mcu.CreateConference(L"immortelle",queueId);
-
-	std::this_thread::sleep_for(Ms(1500));
-
-	std::shared_ptr<MultiConf> conf;
-	EXPECT_TRUE(mcu.GetConferenceRef(confId,conf));
-	EXPECT_TRUE(QueueExists(handler,queueId));
 	conf.reset();
 
 	mcu.End();

@@ -248,23 +248,27 @@ protected:
 
 	void LaunchServer()
 	{
-		std::ofstream(dir + "/config.json") << json{
-			{"control", {{"listen", "127.0.0.1"}, {"port", controlPort}, {"allow", {"127.0.0.0/8"}}}},
-			{"streaming", {{"listen", "127.0.0.1"}, {"port", streamingPort}}},
-			{"mistral", {{"url", "http://127.0.0.1:" + std::to_string(fakePort)}}}}.dump();
+		std::ofstream(dir + "/config.toml")
+			<< "[control]\nlisten = \"127.0.0.1\"\nport = " << controlPort << "\nallow = [\"127.0.0.0/8\"]\n"
+			<< "[streaming]\nlisten = \"127.0.0.1\"\nport = " << streamingPort << "\n"
+			<< "[mistral]\nurl = \"http://127.0.0.1:" << fakePort << "\"\nkey_file = \"" << dir << "/key\"\n";
 
 		pid = fork();
 		if (pid == 0)
 		{
-			const std::string config = dir + "/config.json";
-			const std::string key = dir + "/key";
+			const std::string config = dir + "/config.toml";
 			const std::string log = dir + "/log.txt";
 			freopen(log.c_str(), "a", stdout);
 			freopen(log.c_str(), "a", stderr);
-			execl(SPEECH_SERVER_BIN, SPEECH_SERVER_BIN, "--config", config.c_str(), "--api-key-file", key.c_str(), (char*)nullptr);
+			execl(SPEECH_SERVER_BIN, SPEECH_SERVER_BIN, "--config", config.c_str(), (char*)nullptr);
 			_exit(127);
 		}
 		ASSERT_EQ(200, speechtest::Http("127.0.0.1", controlPort, "GET", "/status/general").status);
+		//Le port de streaming n'écoute qu'une fois son thread lancé : un flux
+		//ouvert avant serait refusé.
+		const int streaming = speechtest::Connect("127.0.0.1", streamingPort);
+		ASSERT_GE(streaming, 0);
+		close(streaming);
 	}
 
 	void StopServer()
@@ -285,12 +289,15 @@ protected:
 		ASSERT_EQ((std::vector<std::string>{"asr", "up", ""}), up.tail);
 	}
 
-	// Pousse des échantillons 16 kHz en PCMA, à vitesse réelle.
-	void Play(const std::vector<SWORD>& pcm)
+	// Pousse des échantillons 16 kHz en PCMA, à vitesse réelle, et s'arrête
+	// dès que `done` est vrai. Rend `done()`.
+	bool Play(const std::vector<SWORD>& pcm, std::function<bool()> done = [] { return false; })
 	{
 		auto next = std::chrono::steady_clock::now();
 		for (size_t pos = 0; pos + 320 <= pcm.size(); pos += 320)
 		{
+			if (done())
+				return true;
 			for (AudioFramePtr frame = encoder->EncodeFrame(Samples::FromBuffer(&pcm[pos], 320, 16000));
 			     frame; frame = encoder->EncodeFrame(nullptr))
 			{
@@ -305,11 +312,12 @@ protected:
 			next += std::chrono::milliseconds(20);
 			std::this_thread::sleep_until(next);
 		}
+		return done();
 	}
 
-	void PlaySilence(int ms)
+	bool PlaySilence(int ms, std::function<bool()> done = [] { return false; })
 	{
-		Play(std::vector<SWORD>(16 * ms, 0));
+		return Play(std::vector<SWORD>(16 * ms, 0), done);
 	}
 
 	std::string AllDeltas()
@@ -352,16 +360,18 @@ TEST_F(SpeechProcessorAsr, LaVoixSortEnTexteEtEnEvenements)
 
 	PlaySilence(500);
 	Play(voice);
-	PlaySilence(2000);
 
-	const std::string expected = AllDeltas();
-	ASSERT_TRUE(Eventually([&] {
+	// Le silence dure jusqu'au final, que la fin de parole déclenche.
+	const auto final = [&] {
 		std::string finals;
 		for (const Event& e : events.Of(JSR309Event::SpeechRecognizedEvent))
 			if (e.tail[1] == "true")
 				finals += e.tail[0];
-		return finals == expected;
-	}, 5000));
+		return !finals.empty() && finals == AllDeltas();
+	};
+	PlaySilence(2000, final);
+	const std::string expected = AllDeltas();
+	ASSERT_TRUE(Eventually(final, 5000));
 
 	std::vector<Event> recognized = events.Of(JSR309Event::SpeechRecognizedEvent);
 	std::string partials;
@@ -408,7 +418,7 @@ TEST_F(SpeechProcessorAsr, LaVoixSortEnTexteEtEnEvenements)
 TEST_F(SpeechProcessorAsr, LeSilenceNEstPasEnvoye)
 {
 	StartRecognition(true, -1);
-	PlaySilence(3000);
+	PlaySilence(1000);
 
 	ASSERT_EQ(1u, fake->Count());
 	EXPECT_EQ(0, fake->Get(0).frames);
@@ -423,9 +433,7 @@ TEST_F(SpeechProcessorAsr, LePreRoulementPrecedeLaVoix)
 	StartRecognition(true, -1);
 	PlaySilence(1000);
 	Play(ReadWav(Voice));
-	PlaySilence(1000);
-
-	ASSERT_TRUE(Eventually([&] { return fake->Get(0).flushes >= 1; }));
+	ASSERT_TRUE(PlaySilence(3000, [&] { return fake->Get(0).flushes >= 1; }));
 	const std::string audio = fake->Get(0).audio;
 	const size_t preRoll = SpeechProcessor::PreRollMs * 32;
 	ASSERT_GT(audio.size(), preRoll);
@@ -470,9 +478,8 @@ TEST_F(SpeechProcessorAsr, DesSalvesBrevesNeSontPasUneParole)
 	EXPECT_TRUE(events.Of(JSR309Event::SpeechActivityEvent).empty());
 	EXPECT_EQ(0, fake->Get(0).frames);
 
-	// La même voix, entière, est bien une parole
-	Play(voice);
-	ASSERT_TRUE(Eventually([&] { return !events.Of(JSR309Event::SpeechActivityEvent).empty(); }));
+	// La même voix, jouée plus longtemps, est bien une parole
+	ASSERT_TRUE(Play(voice, [&] { return !events.Of(JSR309Event::SpeechActivityEvent).empty(); }));
 	EXPECT_EQ("true", events.Of(JSR309Event::SpeechActivityEvent).front().tail[0]);
 }
 

@@ -6,6 +6,8 @@
 #include "config.h"
 #include "ipaddress.h"
 
+class STUNMessage;
+
 /**
  * StunClient — découverte de l'adresse publique par un serveur STUN, et
  * vérification que le NAT traversé est bien un **NAT 1:1**.
@@ -81,10 +83,16 @@ public:
 	 *
 	 * Port par défaut 3478 (RFC 5389). Un littéral IPv6 doit être entre crochets
 	 * ici, et SEULEMENT ici : c'est une syntaxe d'URL, imposée par le « : » du
-	 * port (RFC 3986 §3.2.2). Le nom est résolu en v4 : `--nat auto` ne sert que
-	 * le NAT IPv4, il n'y a pas de NAT IPv6 dans ce produit.
+	 * port (RFC 3986 §3.2.2). Le nom est résolu dans `family` : AF_INET pour
+	 * `--nat auto`, qui ne sert que le NAT IPv4 ; AF_INET6 pour la sonde de
+	 * `publicv6` (publicconnectivity.h).
 	 */
-	static bool ParseServer(const char* text, IPEndpoint& out, std::string& error);
+	static bool ParseServer(const char* text, IPEndpoint& out, std::string& error, int family = AF_INET);
+
+	// Address seen by the server in a Binding Response: XOR-MAPPED-ADDRESS
+	// (RFC 5389), else MAPPED-ADDRESS (RFC 3489). `transId` is the request's:
+	// it is part of the XOR of a v6 address.
+	static bool DecodeMapped(STUNMessage* response, const BYTE* transId, IPAddress& address, WORD& port);
 
 	//Serveur interrogé à défaut de --stun-server.
 	static const char* DefaultServer();

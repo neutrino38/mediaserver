@@ -9,7 +9,7 @@
 #include "websocketserver.h"
 
 /**
- * One Voxtral Realtime session (SPEC §4.2): an outgoing WebSocket, audio in
+ * One Voxtral Realtime session: an outgoing WebSocket, audio in
  * binary frames, JSON events back.
  *
  * Events reach the listener on the reactor thread. The send methods are

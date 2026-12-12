@@ -20,7 +20,7 @@ générique et orientée « endpoint / joinable », l'API MCU raisonne en termes
 ## 1. Transport et points d'entrée HTTP
 
 Le serveur HTTP interne écoute par défaut sur le port **8080**
-(`--http-port`). Deux URL concernent l'API MCU :
+(`[control] port`). Deux URL concernent l'API MCU :
 
 | URL | Méthode | Rôle |
 |-----|---------|------|
@@ -28,7 +28,8 @@ Le serveur HTTP interne écoute par défaut sur le port **8080**
 | `GET  http://<host>:8080/events/mcu/<queueId>` | HTTP *chunked* | Flux d'événements asynchrones (voir §5) |
 
 Le média (RTP/SRTP, RTMP, WebSocket, BFCP) circule sur ses propres ports et
-n'est pas décrit ici (voir le `readme.md` pour les options de ligne de commande).
+n'est pas décrit ici. Ses réglages sont dans `/etc/mediaserver/mediaserver.toml`
+(voir l'exemple commenté `mediaserver.toml`).
 
 > **Adresse annoncée dans le SDP.** L'adresse que le contrôleur doit mettre dans
 > la ligne `c=` et dans les candidats ICE est celle que `StartReceiving` renvoie
@@ -340,7 +341,7 @@ Chaque événement est un tuple dont le **premier entier est le type d'événeme
 
 ⚠️ **Contrat** : le serveur considère le long-poll comme le *heartbeat* du
 contrôleur. **Deux signaux** conduisent à la destruction des conférences, avec
-le même délai de grâce de **60 s** (défaut, cf. `--event-queue-expires`) :
+le même délai de grâce de **60 s** (défaut, cf. `[events] queue_expires_secs`) :
 
 1. **file toujours là, mais plus lue** pendant 60 s → le contrôleur est mort
    sans prévenir. Le serveur détruit **toutes les conférences créées avec ce
@@ -376,7 +377,7 @@ Autres conséquences :
 - aucun événement n'annonce l'expiration (il n'y aurait plus de lecteur) : la
   trace est côté serveur (`/var/log/mcu.log`, `MCU: suppression de la conference
   … : controleur absent du long-poll`) ;
-- `--event-queue-expires 0` désarme entièrement le mécanisme (comportement
+- `[events] queue_expires_secs = 0` désarme entièrement le mécanisme (comportement
   historique, `EventQueueDelete` sans effet de bord).
 
 La même politique gouverne les `MediaSession` de l'API `/jsr309`
@@ -937,12 +938,24 @@ Les adresses que le serveur peut employer, et celle qu'il emploie par défaut.
 
 ```
 [ { name: "publicv4", available: true, announced: "203.0.113.12",
-    bind: "192.168.1.10", default: true }, … ]
+    bind: "192.168.1.10", default: true,
+    source: "interface", interface: "ens18" }, … ]
 ```
 
 `bind` vaut `""` quand le serveur écoute sur toutes les interfaces (cas d'une
 adresse publique non attachée, mode NAT historique). `announced` est ce qu'il faut
 publier dans le SDP.
+
+`source` dit d'où vient l'adresse :
+
+- `"manual"` : écrite dans `public_ip` ou `internal_ip` ;
+- `"interface"` : lue sur `public_if` ou `internal_if`, nommée dans `interface` ;
+- `"hostname"` : rien n'est configuré, le serveur a pris l'adresse de son nom d'hôte ;
+- `""` : le profil est indisponible.
+
+`interface` vaut `""` hors `source: "interface"`. Un contrôleur écrit pour une
+version précédente ignore ces deux champs sans dommage : les autres sont
+inchangés.
 
 > **À interroger, plutôt qu'à recopier.** Un profil indisponible est refusé à
 > l'appel : le contrôleur doit savoir *avant* ce qu'il peut demander. Écrire la
@@ -967,16 +980,16 @@ Chaque profil porte **deux adresses** : celle que le serveur **lie** (donc
 l'interface qu'il emprunte) et celle qu'il **annonce** (la ligne `c=` du SDP).
 Elles ne diffèrent que pour `publicv4` derrière NAT. C'est ce qui rend un
 déploiement natté descriptible : on ne peut pas annoncer une adresse qu'on ne peut
-pas lier. **Configuration côté serveur** (`--public-ip`, `--nat`, `--internal-ip`,
-`--default-profile`, par cas d'usage) : `NETWORK-CONFIGURATION.md`.
+pas lier. **Configuration côté serveur** (`[network] public_ip`, `nat`, `internal_ip`,
+`default_profile`, par cas d'usage) : `NETWORK-CONFIGURATION.md`.
 
 Règles du contrat, dans les deux API :
 
 - **paramètre facultatif, en fin de liste.** XML-RPC est positionnel : c'est la
   seule position qui ne casse aucun appelant. Un contrôleur qui l'ignore obtient
   exactement le comportement d'avant ;
-- **absent ou vide ⇒ profil par défaut**, `publicv4` sauf si le serveur a été
-  démarré avec `--default-profile` ;
+- **absent ou vide ⇒ profil par défaut**, `publicv4` sauf si la configuration du
+  serveur fixe `[network] default_profile` ;
 - **profil inconnu, indisponible, ou en désaccord avec celui déjà fixé sur cette
   jambe ⇒ échec** (`xmlerror`), jamais un repli silencieux. Un repli enverrait le
   média par la mauvaise interface, et rien ne le dirait avant que le pair ne
@@ -992,7 +1005,7 @@ Règles du contrat, dans les deux API :
   `StartReceiving`.
 
 > **Note d'implémentation.** Un `internalv4` ne peut être demandé que si
-> `--internal-ip` a été donné au démarrage : le serveur ne devine pas ses réseaux.
+> `[network] internal_ip` est renseigné au démarrage : le serveur ne devine pas ses réseaux.
 > Pour savoir ce qui est disponible, le contrôleur doit **le demander au serveur**
 > avec `GetNetworkProfiles` (§6.7) plutôt que de le déclarer de son côté — une
 > liste recopiée dérive.
@@ -1061,10 +1074,10 @@ Miroir, sur cette API, du couple `ConfigureMediaConnection` +
   `proto` (**WS=2 seul accepté**), `token` (jeton d'URL, unique par
   (re)configuration).
 - **Retour** : `(s)` = l'URL, `ws://host:port/mcu/<confId>/<token>` — ou
-  `wss://` si le serveur tourne en `--websocket-secure` : le **schéma est
+  `wss://` si le serveur tourne avec `[websocket] secure = true` : le **schéma est
   décidé par le serveur** (TLS sur le même port), jamais par le contrôleur.
-  Hôte : `--websocket-host`, sinon l'adresse annoncée du profil par défaut
-  (`--default-profile`).
+  Hôte : `[websocket] host`, sinon l'adresse annoncée du profil par défaut
+  (`[network] default_profile`).
 
 Sémantique et contrat :
 - s'appelle **à la place** de `StartReceiving`/`StartSending`/`SetTextCodec`
@@ -1084,7 +1097,7 @@ Sémantique et contrat :
   réponse SDP.
 
 #### Porte WebSocket `/mcu/<confId>/<token>`
-Le serveur WebSocket (port `--websocket-port`, 9090 par défaut — le même que
+Le serveur WebSocket (port `[websocket] port`, 9090 par défaut — le même que
 `/jsr309`) enregistre un handler sous le préfixe `/mcu`. La connexion est
 acceptée (101) si le token résout vers un participant de la conférence, rejetée
 404 sinon (token inconnu, conférence inconnue, participant détruit). Les

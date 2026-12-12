@@ -166,21 +166,15 @@ public:
 		return false;
 	}
 
-	// Laisse la session traiter ce qu'on vient de lui envoyer, sans rien émettre :
-	// le thread Run relève la source observée en quelques microsecondes. Jette ce
-	// qui arriverait entre-temps.
-	void Drain(int ms)
+	// Jette ce qui est déjà arrivé, sans attendre : sur loopback, un datagramme
+	// émis est livré pendant sendto.
+	void Flush()
 	{
 		pollfd pfd = { fd, POLLIN, 0 };
-		while (ms > 0)
+		while (poll(&pfd, 1, 0) > 0)
 		{
-			const int slice = ms < 25 ? ms : 25;
-			ms -= slice;
-			if (poll(&pfd, 1, slice) > 0)
-			{
-				BYTE buffer[MTU];
-				recv(fd, buffer, sizeof(buffer), 0);
-			}
+			BYTE buffer[MTU];
+			recv(fd, buffer, sizeof(buffer), 0);
 		}
 	}
 
@@ -269,14 +263,40 @@ public:
 	// ré-émet donc périodiquement jusqu'à ce que la sonde reçoive, ou expiration.
 	bool ReachesProbeWithin(ProbeSocket& probe, int timeoutMs)
 	{
-		for (int waited = 0; waited < timeoutMs; waited += 100)
+		for (int waited = 0; waited < timeoutMs; waited += 10)
 		{
 			SendMagic();
-			if (probe.WaitForMagic(100))
+			if (probe.WaitForMagic(10))
 				return true;
 		}
 		return false;
 	}
+
+	// Le paquet du pair est traité quand le compteur de réception l'a vu : la
+	// source observée est alors relevée, la décision d'envoi suivante la connaît.
+	bool WaitReceived(DWORD packets, int timeoutMs)
+	{
+		for (int waited = 0; waited <= timeoutMs; waited += 5)
+		{
+			MediaStatistics stats;
+			if (session.GetStatistics(0, stats) && stats.numRecvPackets >= packets)
+				return true;
+			usleep(5 * 1000);
+		}
+		return false;
+	}
+
+	// UNE émission, la cible étant déjà décidée. Sur loopback, le datagramme est
+	// livré pendant sendto : la fenêtre ne sert qu'aux machines chargées, et un
+	// retard ne peut que faire passer à tort un test négatif, jamais l'échouer.
+	bool SendsTo(ProbeSocket& probe)
+	{
+		probe.Flush();
+		SendMagic();
+		return probe.WaitForMagic(kDeliveryMs);
+	}
+
+	static const int kDeliveryMs = 50;
 
 	bool          ok = false;
 	StubListener  listener;
@@ -288,10 +308,7 @@ public:
 	static constexpr BYTE kCodec       = 0;   // AudioCodec::PCMU
 };
 
-// Délais : généreux pour ne pas être flaky sous charge, mais bornés. Le cas
-// négatif doit attendre assez longtemps pour être crédible.
 const int kExpectTimeoutMs = 2000;
-const int kDenyTimeoutMs   = 600;
 
 // Loopback UDP indisponible (sandbox réseau) : test SKIPPÉ plutôt qu'échoué,
 // comme WebSocketEcho.
@@ -350,7 +367,8 @@ TEST(RtpLatching, DoesNotReAimWhenLatchingIsNotAuthorised)
 	sess.session.SetRemotePort(announced, 5000);
 
 	ASSERT_TRUE(probe.SendRtpTo(sess.session.GetLocalPort()));
-	EXPECT_FALSE(sess.ReachesProbeWithin(probe, kDenyTimeoutMs))
+	ASSERT_TRUE(sess.WaitReceived(1, kExpectTimeoutMs));
+	EXPECT_FALSE(sess.SendsTo(probe))
 		<< "sans natLatch, la cible d'envoi ne doit pas bouger";
 }
 
@@ -366,7 +384,8 @@ TEST(RtpLatching, DoesNotReAimFromAPublicAnnouncement)
 	sess.session.SetRemotePort(announced, 5000);
 
 	ASSERT_TRUE(probe.SendRtpTo(sess.session.GetLocalPort()));
-	EXPECT_FALSE(sess.ReachesProbeWithin(probe, kDenyTimeoutMs))
+	ASSERT_TRUE(sess.WaitReceived(1, kExpectTimeoutMs));
+	EXPECT_FALSE(sess.SendsTo(probe))
 		<< "annonce publique : pas de rattrapage (routage asymetrique legitime)";
 }
 
@@ -385,7 +404,8 @@ TEST(RtpLatching, DoesNotReAimFromANonRoutableButNonPrivateAnnouncement)
 	sess.session.SetRemotePort(announced, 5000);
 
 	ASSERT_TRUE(probe.SendRtpTo(sess.session.GetLocalPort()));
-	EXPECT_FALSE(sess.ReachesProbeWithin(probe, kDenyTimeoutMs))
+	ASSERT_TRUE(sess.WaitReceived(1, kExpectTimeoutMs));
+	EXPECT_FALSE(sess.SendsTo(probe))
 		<< "non routable n'est pas privee : aucun rattrapage NAT ici";
 }
 
@@ -404,7 +424,8 @@ TEST(RtpLatching, DoesNotReAimWhenIceIsInPlace)
 	sess.session.SetRemotePort(announced, 5000);
 
 	ASSERT_TRUE(probe.SendRtpTo(sess.session.GetLocalPort()));
-	EXPECT_FALSE(sess.ReachesProbeWithin(probe, kDenyTimeoutMs))
+	ASSERT_TRUE(sess.WaitReceived(1, kExpectTimeoutMs));
+	EXPECT_FALSE(sess.SendsTo(probe))
 		<< "ICE pose la cible lui-meme : ne pas la lui disputer";
 }
 
@@ -458,7 +479,7 @@ TEST(RtpLatching, NewRemotePortReopensTheRightToReAim)
 	if (!second.Open("127.0.0.2"))
 		GTEST_SKIP() << "adresse loopback secondaire indisponible";
 	ASSERT_TRUE(second.SendRtpTo(sess.session.GetLocalPort()));
-	second.Drain(150);   // laisse la session relever la nouvelle source
+	ASSERT_TRUE(sess.WaitReceived(2, kExpectTimeoutMs));
 
 	EXPECT_TRUE(sess.ReachesProbeWithin(second, kExpectTimeoutMs))
 		<< "apres un nouveau SetRemotePort, le rattrapage doit pouvoir rejouer";
@@ -494,11 +515,11 @@ TEST(RtpLatching, AMovedPeerIsFollowedEvenWhenSendingContinues)
 	if (!second.Open("127.0.0.2"))
 		GTEST_SKIP() << "adresse loopback secondaire indisponible";
 	ASSERT_TRUE(second.SendRtpTo(sess.session.GetLocalPort()));
-	second.Drain(150);
+	ASSERT_TRUE(sess.WaitReceived(2, kExpectTimeoutMs));
 
 	EXPECT_TRUE(sess.ReachesProbeWithin(second, kExpectTimeoutMs))
 		<< "le pair deplace doit etre suivi meme si l'emission n'a pas cesse";
-	EXPECT_FALSE(sess.ReachesProbeWithin(first, kDenyTimeoutMs))
+	EXPECT_FALSE(sess.SendsTo(first))
 		<< "le media ne doit plus aller a l'ancien pair";
 }
 
@@ -531,9 +552,10 @@ TEST(RtpLatching, PortOnlyMappingChangeIsNotFollowed)
 	ProbeSocket second;
 	if (!second.Open())
 		GTEST_SKIP() << "socket loopback indisponible";
-	ASSERT_TRUE(second.SendRtpTo(sess.session.GetLocalPort()));
+	ASSERT_TRUE(second.SendRtpTo(sess.session.GetLocalPort(), 0, 0x1234ABCE));
+	ASSERT_TRUE(sess.WaitReceived(2, kExpectTimeoutMs));
 
-	EXPECT_FALSE(sess.ReachesProbeWithin(second, kDenyTimeoutMs))
+	EXPECT_FALSE(sess.SendsTo(second))
 		<< "limite caracterisee : le changement de port seul n'est pas suivi";
 	EXPECT_TRUE(sess.ReachesProbeWithin(first, kExpectTimeoutMs))
 		<< "le media reste dirige vers l'ancien port";
@@ -589,7 +611,7 @@ TEST(RtpLatching, TheIceValidatedTargetSurvivesARenegotiation)
 
 	// Renégociation : le contrôleur repose le `c=` d'origine, à l'identique.
 	sess.session.SetRemotePort(announced, 5000);
-	probe.Drain(150);   // sinon un kMagic de la phase precedente ferait passer la suite
+	probe.Flush();   // sinon un kMagic de la phase precedente ferait passer la suite
 
 	EXPECT_TRUE(sess.ReachesProbeWithin(probe, kExpectTimeoutMs))
 		<< "la cible validee par ICE doit survivre a la renegociation";
@@ -618,9 +640,8 @@ TEST(RtpLatching, AnIceRestartGivesTheTargetBackToTheControlPlane)
 	// Redémarrage ICE, puis la nouvelle adresse du plan de contrôle.
 	sess.session.SetRemoteSTUNCredentials("remoteufrag2", "remotepwd2");
 	sess.session.SetRemotePort(announced, 5000);
-	probe.Drain(150);
 
-	EXPECT_FALSE(sess.ReachesProbeWithin(probe, kDenyTimeoutMs))
+	EXPECT_FALSE(sess.SendsTo(probe))
 		<< "apres un redemarrage ICE, la cible redevient celle du plan de controle";
 }
 
@@ -693,7 +714,8 @@ TEST(RtpIceAuthentication, ShoutsWhenTheControllerForgotOurLocalIcePassword)
 
 	McuLogCapture capture;
 	ASSERT_TRUE(probe.SendStunBindingTo(sess.session.GetLocalPort()));
-	probe.Drain(300);            // laisse le thread Run traiter le check
+	// La réponse part après la trace : elle prouve que le check est traité.
+	ASSERT_EQ(ProbeSocket::StunAnswer::Unauthenticated, probe.WaitForStunResponse(kExpectTimeoutMs));
 	const std::string traces = capture.Traces();
 
 	EXPECT_NE(std::string::npos, traces.find("SetLocalSTUNCredentials"))
@@ -713,7 +735,7 @@ TEST(RtpIceAuthentication, SaysItOnceAndNotOncePerCheck)
 	for (int i = 0; i < 5; i++)
 	{
 		ASSERT_TRUE(probe.SendStunBindingTo(sess.session.GetLocalPort()));
-		probe.Drain(100);
+		ASSERT_EQ(ProbeSocket::StunAnswer::Unauthenticated, probe.WaitForStunResponse(kExpectTimeoutMs));
 	}
 	const std::string traces = capture.Traces();
 

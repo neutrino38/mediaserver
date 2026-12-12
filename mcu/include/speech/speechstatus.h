@@ -11,7 +11,7 @@
 #include "speech/usage.h"
 
 /**
- * /status/general of speech-server (SPEC §6.4): one collection, two renderings,
+ * /status/general of speech-server: one collection, two renderings,
  * like the mediaserver's StatusHandler.
  */
 class SpeechStatus

@@ -72,12 +72,26 @@ Le réserver au réseau d'administration.
     "defaultProfile": "publicv4",
     "profiles": [
       { "name": "publicv4", "available": true, "default": true,
-        "bindAddress": "172.21.105.71", "announcedAddress": "203.0.113.9" }
+        "bindAddress": "172.21.105.71", "announcedAddress": "203.0.113.9",
+        "source": "interface", "interface": "eth0" }
     ],
     "rtpPortRange": { "min": 49152, "max": 65535 },
     "websocketUrl": "ws://203.0.113.9:19090",
     "moteli": false,
-    "eventQueueExpiresSecs": 60
+    "eventQueueExpiresSecs": 60,
+    "publicConnectivity": {
+      "enabled": true, "intervalSecs": 60,
+      "stunServer": "stun.l.google.com:19302",
+      "ok": true,
+      "probes": [
+        { "profile": "publicv4", "state": "ok", "reason": null,
+          "checkedAt": "2026-12-04T20:31:02Z",
+          "stunServer": "74.125.250.129:19302",
+          "announcedAddress": "203.0.113.9",
+          "localPort": 50122,
+          "mappedAddress": "203.0.113.9", "mappedPort": 50122 }
+      ]
+    }
   },
   "load": { "conferences": 1, "participants": 3, "mediaSessions": 2 },
   "speech": {
@@ -165,13 +179,19 @@ Les deux sont égales, **sauf** pour `publicv4` derrière NAT. Un `bindAddress`
 nominal d'une adresse annoncée qui vit sur le routeur. Le rendu texte l'affiche
 `*` pour cette raison.
 
+`source` dit d'où vient l'adresse : `"manual"` (`public_ip`, `internal_ip`),
+`"interface"` (`public_if`, `internal_if`), ou `"hostname"` (rien n'est
+configuré). Elle vaut `""` pour un profil indisponible. `interface` nomme
+l'interface lue, et vaut `""` hors `"interface"`. Le rendu texte affiche les
+deux après l'adresse annoncée, par exemple `interface eth0`.
+
 C'est la même table que celle lue par les jambes RTP et par la méthode
 `GetNetworkProfiles`, pas une copie. Modèle complet pour l'exploitant :
 `NETWORK-CONFIGURATION.md`.
 
 ### 3.5 `eventQueueExpiresSecs` est un contrat
 
-C'est le délai (`--event-queue-expires`, 60 s par défaut) au bout duquel une
+C'est le délai (`[events] queue_expires_secs`, 60 s par défaut) au bout duquel une
 file d'événements **sans lecteur** est détruite, avec les conférences et les
 sessions JSR-309 qui la référencent.
 
@@ -181,8 +201,8 @@ que l'expiration est désarmée.
 ### 3.6 `websocketUrl`
 
 L'URL que le serveur délivre réellement aux participants : schéma `ws`/`wss`
-selon `--websocket-secure`, hôte = adresse annoncée par défaut, surchargée par
-`--websocket-host`. Même résolution que celle qui signe les URL des
+selon `[websocket] secure`, hôte = adresse annoncée par défaut, surchargée par
+`[websocket] host`. Même résolution que celle qui signe les URL des
 participants. **Vide** si aucune adresse n'est annonçable.
 
 ### 3.7 `hardware.vaapi`
@@ -191,12 +211,12 @@ Le device VAAPI partagé est sondé une fois au démarrage. Ce champ dit si la
 sonde a abouti. Décodage, encodage et composition de mosaïque dérivent tous de
 ce même device.
 
-L'option `--no-hwaccel` éteint l'accélération matérielle. Le device n'est alors
+La clé `[media] hwaccel = false` éteint l'accélération matérielle. Le device n'est alors
 même pas créé, et ce champ vaut `false`, même sur une machine équipée d'un GPU.
 Elle sert quand le driver VAAPI se comporte mal. Exemple : sur Iris Xe avec le
 driver iHD et libavcodec 62, `h264_vaapi` arrête le processus.
 
-`false` se lit donc de deux façons : option présente, ou device introuvable. Le
+`false` se lit donc de deux façons : GPU éteint par la configuration, ou device introuvable. Le
 log de démarrage distingue les deux.
 
 ### 3.8 Une capacité n'est pas un usage
@@ -249,7 +269,7 @@ Le mediaserver demande la reconnaissance et la synthèse vocales à
 dit si ce service est joignable **d'ici**, ce que le contrôleur doit savoir
 avant de demander une transcription.
 
-- `configured` : `false` sans `--speech-url`. Les URL et compteurs sont alors
+- `configured` : `false` sans `[speech] url`. Les URL et compteurs sont alors
   vides, `lastFailure` vaut `null`, et seuls les relais d'un SpeechProcessor
   fonctionnent.
 - `available` : `true` quand la reconnaissance et la synthèse peuvent servir
@@ -261,15 +281,15 @@ avant de demander une transcription.
   comme disponible s'il répond.
 - `unavailableReason` : pourquoi `available` vaut `false`, `null` sinon. Le
   texte est fait pour le journal du contrôleur, par exemple :
-  `speech-server not configured (--speech-url)`,
+  `speech-server not configured ([speech] url)`,
   `speech-server not checked yet`,
   `speech-server unreachable at http://127.0.0.1:9200: Couldn't connect to server`,
   `speech-server at … refuses this mediaserver (HTTP 403): add its address to control.allow`,
   ou la raison de la sonde de Mistral, par exemple
   `Mistral refuses the API key (HTTP 401)`.
-- `controlUrl` (`--speech-url`, où se demandent les jetons) et `streamingUrl`
-  (`--speech-streaming-url`, où s'ouvrent les flux) ; `account`
-  (`--speech-account`, vide si absent) ventile les compteurs de speech-server.
+- `controlUrl` (`[speech] url`, où se demandent les jetons) et `streamingUrl`
+  (`[speech] streaming_url`, où s'ouvrent les flux) ; `account`
+  (`[speech] account`, vide si absent) ventile les compteurs de speech-server.
 - `streams` : les flux **prêts maintenant**, par fonction. Comptés sur les flux
   eux-mêmes, pas tenus à part.
 - `reopenings` : les flux revenus après une panne. `rotations` : les
@@ -281,6 +301,70 @@ avant de demander une transcription.
   monte, l'appel continue.
 
 Le rendu texte reprend les mêmes faits dans une section « Speech-server ».
+
+### 3.10 `network.publicConnectivity` : le chemin RTP public
+
+Ce bloc dit si le média peut sortir par les adresses publiques. Il répond à une
+question précise : un serveur STUN extérieur voit-il nos ports RTP à l'adresse
+que nos SDP annoncent ?
+
+La sonde est **désactivée par défaut**. On l'active avec
+`[network] stun_check_secs` dans `mediaserver.toml`, par exemple `60`. Elle
+interroge `[network] stun_server`. Le défaut de cette clé est un serveur
+public de Google. Activer la sonde sans changer `stun_server` envoie donc une
+requête à Google à chaque tour.
+
+À chaque tour, pour chaque profil public **disponible** (`publicv4`,
+`publicv6`) :
+
+1. le nom de `stun_server` est résolu dans la famille du profil ;
+2. une vraie session RTP s'ouvre sur ce profil : un port de la plage RTP, lié à
+   l'adresse du profil, battu par le réacteur ;
+3. la session envoie un STUN Binding Request, avec 3 essais (0,5 s, 1 s, 2 s) ;
+4. l'adresse vue par le serveur est comparée à l'adresse annoncée, et le port vu
+   au port local.
+
+Une sonde dure donc au plus 3,5 s, plus la résolution du nom. Le premier tour a
+lieu au démarrage du service.
+
+Les champs du bloc :
+
+- `enabled` : `false` quand `stun_check_secs` vaut 0. `intervalSecs` et
+  `stunServer` reprennent la configuration.
+- `ok` : `true` si toutes les sondes du dernier tour sont `ok`. `null` quand la
+  sonde est désactivée, ou avant la fin du premier tour : une sonde éteinte
+  n'est pas une panne.
+- `probes` : une entrée par profil public disponible. La liste est vide avant
+  la fin du premier tour.
+
+Les valeurs de `state` :
+
+| `state` | Ce qu'il veut dire |
+|---|---|
+| `ok` | Le serveur STUN voit le port RTP à l'adresse annoncée, avec le même port. |
+| `unreachable` | Aucune réponse. La sortie UDP depuis la plage RTP est bloquée, ou le serveur STUN est tombé. |
+| `address-mismatch` | Le serveur voit une autre adresse que celle du SDP. Exemple : l'adresse publique a changé depuis le démarrage, ou `nat` est faux. Les correspondants envoient leur média au mauvais endroit. |
+| `port-translated` | Le NAT change le port. Les ports RTP annoncés dans le SDP sont donc faux. |
+| `no-stun-server` | `stun_server` ne se résout pas dans la famille du profil. Exemple : un serveur sans adresse IPv6, pour `publicv6`. |
+| `error` | La session RTP ne s'ouvre pas sur ce profil. |
+
+Pour chaque sonde, `reason` explique un état autre que `ok`. Il vaut `null`
+pour `ok`. `stunServer` donne l'adresse résolue. `localPort` est le port RTP
+utilisé. `mappedAddress` et `mappedPort` disent ce que le serveur a vu. Ils
+valent `null` sans réponse.
+
+Ce que la sonde **ne prouve pas** :
+
+- que le trafic **entrant** passe. Le serveur STUN répond au port qui l'a
+  interrogé : la réponse traverse une association que notre envoi vient
+  d'ouvrir. Un pare-feu qui filtre les entrées non sollicitées reste invisible ;
+- que tous les ports de la plage sont ouverts : un seul port est tiré par tour.
+
+La sonde ne corrige rien. L'adresse annoncée reste celle du démarrage.
+
+Le journal (`/var/log/mcu.log`) n'écrit une ligne que quand l'état d'un profil
+change. En revanche, chaque tour ouvre puis ferme une session RTP, et
+`RTPSession` journalise lui-même ces étapes.
 
 ## 4. Ce que ce point ne dit pas
 
@@ -297,6 +381,7 @@ Le rendu texte reprend les mêmes faits dans une section « Speech-server ».
 | Structure des faits publiés | `mcu/include/statushandler.h` |
 | Autorité des capacités codec | `third_party/fontventa/libmedikit/codecs.cpp` |
 | Compteurs d'accélération | `third_party/fontventa/libmedikit/video.cpp` (`VideoAccel`) |
-| Extinction du GPU | `Pict::DisableVAAPI`, posée par `main()` sur `--no-hwaccel` |
+| Extinction du GPU | `Pict::DisableVAAPI`, posée par `main()` sur `[media] hwaccel = false` |
 | Bloc `speech` | `mcu/src/speech/speechservice.cpp` (`SpeechService::GetCounters`) |
-| Tests | `mcu/tests/test_status.cpp` (suite `Status`), `mcu/tests/test_speech_client.cpp`, `third_party/fontventa/libmedikit/tests/test_video_accel.cpp` |
+| Bloc `network.publicConnectivity` | `mcu/src/publicconnectivity.cpp`, `RTPSession::SendStunProbe` |
+| Tests | `mcu/tests/test_status.cpp` (suite `Status`), `mcu/tests/test_speech_client.cpp`, `mcu/tests/test_public_connectivity.cpp`, `third_party/fontventa/libmedikit/tests/test_video_accel.cpp` |

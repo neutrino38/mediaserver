@@ -1,0 +1,144 @@
+#!/usr/bin/python3
+"""Convert the OPTIONS= line of /etc/sysconfig/mediaserver (or
+/etc/default/mediaserver) into a mediaserver.toml, written to stdout.
+
+Usage: mediaserver-config-convert <old file>
+Then: mediaserver --config <new file> --check
+"""
+import json
+import re
+import shlex
+import sys
+
+# option -> (section, key, kind)
+VALUED = {
+    "--http-port": ("control", "port", int),
+    "--rtmp-port": ("rtmp", "port", int),
+    "--websocket-port": ("websocket", "port", int),
+    "--websocket-host": ("websocket", "host", str),
+    "--websocket-cert": ("websocket", "cert", str),
+    "--websocket-key": ("websocket", "key", str),
+    "--websocket-client-ca": ("websocket.client", "ca", str),
+    "--min-rtp-port": ("rtp", "min_port", int),
+    "--max-rtp-port": ("rtp", "max_port", int),
+    "--nat": ("network", "nat", str),
+    "--stun-server": ("network", "stun_server", str),
+    "--default-profile": ("network", "default_profile", str),
+    "--vad-period": ("media", "vad_period_ms", int),
+    "--hwprobe-timeout": ("media", "hwprobe_timeout_secs", int),
+    "--event-queue-expires": ("events", "queue_expires_secs", int),
+    "--speech-url": ("speech", "url", str),
+    "--speech-streaming-url": ("speech", "streaming_url", str),
+    "--speech-account": ("speech", "account", str),
+    "--rq-queue": ("moteli", "queue", str),
+    "--rq-host": ("moteli", "host", str),
+}
+FLAGS = {
+    "-d": ("log", "debug", True),
+    "--websocket-secure": ("websocket", "secure", True),
+    "--websocket-client-insecure": ("websocket.client", "verify", False),
+    "--no-hwaccel": ("media", "hwaccel", False),
+}
+LISTS = {
+    "--public-ip": ("network", "public_ip"),
+    "--internal-ip": ("network", "internal_ip"),
+}
+DROPPED_VALUED = {"--mcu-log", "--mcu-pid"}
+DROPPED_FLAGS = {"-f", "--hwprobe"}
+SECTIONS = ["log", "control", "rtmp", "websocket", "websocket.client", "rtp",
+            "network", "media", "events", "speech", "moteli"]
+
+
+def warn(msg):
+    print("warning: " + msg, file=sys.stderr)
+
+
+def read_options(path):
+    value = None
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            m = re.match(r"\s*OPTIONS\s*=(.*)$", line)
+            if m:
+                value = " ".join(shlex.split(m.group(1)))
+    if value is None:
+        raise SystemExit(f"error: no OPTIONS= line in {path}")
+    return value.split()
+
+
+def convert(args):
+    conf = {}
+    lists = {opt: [] for opt in LISTS}
+    i = 0
+    while i < len(args):
+        opt = args[i]
+        if opt in FLAGS:
+            section, key, val = FLAGS[opt]
+            conf.setdefault(section, {})[key] = val
+        elif opt in DROPPED_FLAGS:
+            warn(f"{opt} dropped: systemd runs the server in the foreground")
+        elif opt in VALUED or opt in LISTS or opt in DROPPED_VALUED:
+            if i + 1 >= len(args):
+                raise SystemExit(f"error: {opt} has no value")
+            i += 1
+            val = args[i]
+            if opt in DROPPED_VALUED:
+                warn(f"{opt} {val} dropped: systemd owns the PID and the log")
+            elif opt in LISTS:
+                lists[opt].append(val)
+            else:
+                section, key, kind = VALUED[opt]
+                if kind is int:
+                    try:
+                        val = int(val)
+                    except ValueError:
+                        raise SystemExit(f"error: {opt} {val}: not an integer")
+                conf.setdefault(section, {})[key] = val
+        else:
+            warn(f"{opt} unknown, ignored (the old server ignored it too)")
+        i += 1
+
+    public = [ip for ip in lists["--public-ip"] if ip]
+    for opt, values in (("--public-ip", public),
+                        ("--internal-ip", lists["--internal-ip"])):
+        if len(values) > 2:
+            warn(f"{opt}: only the first two were used, {values[2:]} dropped")
+            values = values[:2]
+        if values:
+            section, key = LISTS[opt]
+            conf.setdefault(section, {})[key] = values
+
+    ws = conf.get("websocket", {})
+    if ("cert" in ws or "key" in ws) and "secure" not in ws:
+        ws["secure"] = True
+    if "moteli" in conf:
+        warn("[moteli] is an error unless the server was built with MOTELI=yes")
+    return conf
+
+
+def toml_value(val):
+    if isinstance(val, bool):
+        return "true" if val else "false"
+    if isinstance(val, int):
+        return str(val)
+    if isinstance(val, list):
+        return "[" + ", ".join(toml_value(v) for v in val) + "]"
+    return json.dumps(val, ensure_ascii=False)
+
+
+def main():
+    if len(sys.argv) != 2 or sys.argv[1] in ("-h", "--help"):
+        print(__doc__.strip(), file=sys.stderr)
+        return 64
+    conf = convert(read_options(sys.argv[1]))
+    out = [f"# Converted from {sys.argv[1]}"]
+    for section in SECTIONS:
+        if section in conf:
+            out.append("")
+            out.append(f"[{section}]")
+            out += [f"{k} = {toml_value(v)}" for k, v in conf[section].items()]
+    print("\n".join(out))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

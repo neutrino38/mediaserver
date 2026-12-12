@@ -39,6 +39,13 @@ public:
 		count++;
 		codecs.insert(packet.GetCodec());
 		ssrcs.insert(packet.GetSSRC());
+		timestamps.push_back(packet.GetTimestamp());
+	}
+
+	std::vector<DWORD> Timestamps()
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		return timestamps;
 	}
 
 	void onResetStream() override {}
@@ -69,6 +76,7 @@ public:
 		count = 0;
 		codecs.clear();
 		ssrcs.clear();
+		timestamps.clear();
 	}
 
 private:
@@ -76,6 +84,7 @@ private:
 	int		count = 0;
 	std::set<int>	codecs;
 	std::set<DWORD>	ssrcs;
+	std::vector<DWORD> timestamps;
 };
 
 // Silence PCMU : 0xFF est le zéro de la loi µ. 160 octets = 20 ms à 8 kHz.
@@ -152,10 +161,21 @@ TEST(AudioEncoderInline, LesPaquetsEncodesSontLaAuRetourDeMultiplex)
 	// une trame partielle au démarrage : d'où la tolérance de deux.
 	EXPECT_GE(sink.Count(), kPackets - 2)
 		<< "les paquets doivent etre encodes avant que Multiplex rende la main";
+	EXPECT_LE(sink.Count(), kPackets) << "20 ms entrent, 20 ms au plus sortent";
 
 	std::set<int> codecs = sink.Codecs();
 	ASSERT_EQ((size_t)1, codecs.size());
 	EXPECT_EQ((int)AudioCodec::OPUS, *codecs.begin());
+
+	// Un run d'encodage = un SSRC (RFC 3550), et une horloge qui n'avance que
+	// sur ce qui sort, d'un pas constant.
+	EXPECT_EQ((size_t)1, sink.Ssrcs().size()) << "un seul run d'encodage : un seul SSRC";
+	const std::vector<DWORD> ts = sink.Timestamps();
+	ASSERT_GE(ts.size(), (size_t)3);
+	const DWORD step = ts[1] - ts[0];
+	EXPECT_GT(step, (DWORD)0);
+	for (size_t i = 2; i < ts.size(); ++i)
+		EXPECT_EQ(step, ts[i] - ts[i-1]) << "pas d'horodatage irregulier a l'indice " << i;
 
 	transcoder.Dettach();
 	transcoder.RemoveListener(&sink);

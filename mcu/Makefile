@@ -104,7 +104,7 @@ OBJS+=textmixer.o textmixerworker.o textstream.o participanttextws.o pipetextinp
 
 # ipaddress.o : type d'adresse commun v4/v6 (include/ipaddress.h), socle du
 # chantier IPv6. Sans dependance sur le reste du mcu : il ne tire que la libc.
-OBJS+=ipaddress.o addressprofiles.o stunclient.o audioresampler.o rtpsessionset.o hwprobe.o textmux.o correctiontracker.o
+OBJS+=ipaddress.o addressprofiles.o interfaceaddresses.o stunclient.o publicconnectivity.o audioresampler.o rtpsessionset.o hwprobe.o textmux.o correctiontracker.o configfile.o mediaserverconfig.o
 
 # Client du speech-server (docs/conception/SPEECH-PROCESSOR/SPEC.md §5) : le
 # mcu demande ses jetons en libcurl (-lcurl au lien) et lit le JSON du protocole
@@ -115,11 +115,11 @@ SPEECHCLIENTOBJS=taskpool.o phrasesplitter.o mistralhttp.o speechtokenclient.o s
 OBJS+= $(DOCSHARINGOBJ) $(JSR309OBJ) $(SCTPOBJ) $(BFCPSTACKOBJ) $(SPEECHCLIENTOBJS)
 TARGETS=mcu rtmptest
 
-# speech-server (docs/conception/SPEECH-SERVER/SPEC.md): its own objects stay
+# speech-server (docs/SPEECH-SERVER.md): its own objects stay
 # out of OBJS. The server reuses the WebSocket reactor, Abyss and the objects
 # it shares with the speech client, nothing from the conference engine.
-SPEECHOBJS=speechconfig.o allowlist.o tokenstore.o usage.o backendhealth.o backendprobe.o speechsession.o streaminghandler.o speechstatus.o controlhandler.o mistralrealtime.o asrsession.o pcmconverter.o mistralspeech.o ttssession.o compcheck.o mistralchat.o compsession.o
-SPEECHREUSEDOBJS=httpparser.o http.o websocketserver.o websocketconnection.o websockettransport.o xmlrpcserver.o ipaddress.o addressprofiles.o taskpool.o phrasesplitter.o mistralhttp.o
+SPEECHOBJS=speechconfig.o allowlist.o tokenstore.o usage.o backendhealth.o backendprobe.o speechsession.o streaminghandler.o speechstatus.o controlhandler.o mistralrealtime.o asrsession.o pcmconverter.o mistralspeech.o ttssession.o compcheck.o mistralchat.o compsession.o predfilter.o predsession.o
+SPEECHREUSEDOBJS=httpparser.o http.o websocketserver.o websocketconnection.o websockettransport.o xmlrpcserver.o ipaddress.o addressprofiles.o taskpool.o phrasesplitter.o mistralhttp.o configfile.o
 OBJSSPEECH=$(SPEECHOBJS) $(SPEECHREUSEDOBJS) speechmain.o
 BUILDOBJSSPEECH=$(addprefix $(BUILD)/,$(OBJSSPEECH))
 TARGETS+=speech-server
@@ -333,6 +333,7 @@ clean:
 	rm -f "$(BIN)/mcu"
 	rm -f "$(BIN)/flashstreamer"
 	rm -f $(BUILD)/*.d
+	rm -rf $(BUILD)/tests
 
 install:
 	cp $(BUILD)/mcu $(TARGET)/mediaserver
@@ -369,6 +370,11 @@ $(BUILD)/comp_prompt.inc: src/speech/comp_prompt.txt | $(BUILD)
 	{ printf 'R"PROMPT('; cat $<; printf ')PROMPT"\n'; } > $@
 compsession.o: $(BUILD)/comp_prompt.inc
 compsession.o: CXXFLAGS += -I$(BUILD)
+
+$(BUILD)/pred_prompt.inc: src/speech/pred_prompt.txt | $(BUILD)
+	{ printf 'R"PROMPT('; cat $<; printf ')PROMPT"\n'; } > $@
+predsession.o: $(BUILD)/pred_prompt.inc
+predsession.o: CXXFLAGS += -I$(BUILD)
 
 # libswresample/libavutil par pkg-config, comme pour le mcu : un -lavutil nu
 # prend le ffmpeg du prefixe systeme (6.1 sur Debian/Ubuntu) alors que les objets
@@ -418,32 +424,64 @@ TEST_PCAP    ?= $(abspath tests/fixtures/rtp_rtcp.pcap)
 # le dire (20 minutes de CPU au lieu de 90 s).
 TESTBIN = tests/runtests$(if $(filter-out debug,$(TAG)),-$(TAG),)
 
+# One object per test source: touching a test recompiles that file only, and
+# `make -j` compiles them in parallel.
+TESTBUILD    = $(BUILD)/tests
+TESTOBJS     = $(patsubst tests/%.cpp,$(TESTBUILD)/%.o,$(TESTSRCS))
+TESTDEFS     = -DTEST_PCAP_FILE='"$(TEST_PCAP)"' \
+	-DSPEECH_SERVER_BIN='"$(abspath $(BIN)/speech-server)"' \
+	-DSPEECH_FIXTURES_DIR='"$(abspath tests/fixtures/speech)"' \
+	-DMEDIASERVER_TOML_EXAMPLE='"$(abspath ../mediaserver.toml)"' \
+	-DSPEECH_SERVER_TOML_EXAMPLE='"$(abspath ../speech-server.toml)"'
+
+# The objects that use these macros depend on this file, rewritten only when
+# TESTDEFS changes: `make check TEST_PCAP=...` then recompiles them alone.
+TESTDEFSFILE = $(TESTBUILD)/defines
+ifneq ($(TESTDEFS),$(file <$(TESTDEFSFILE)))
+$(shell mkdir -p $(TESTBUILD))
+$(file >$(TESTDEFSFILE),$(TESTDEFS))
+endif
+
+$(TESTBUILD):
+	mkdir -p $@
+
+TESTDEFUSERS = $(patsubst tests/%.cpp,$(TESTBUILD)/%.o,$(shell grep -l -E \
+	'TEST_PCAP_FILE|SPEECH_SERVER_BIN|SPEECH_FIXTURES_DIR|_TOML_EXAMPLE' $(TESTSRCS)))
+$(TESTDEFUSERS): $(TESTDEFSFILE)
+
+$(TESTBUILD)/%.o: tests/%.cpp | $(TESTBUILD)
+	$(CXX) $(CXXFLAGS) $(GTEST_CFLAGS) $(TESTDEFS) -MMD -MP -MF $(@:.o=.d) -MT $@ -c $< -o $@
+
 # $(BUILD) en prerequis ORDER-ONLY, pas `mkdirs` : celui-ci n'etant pas un fichier,
 # il etait toujours plus recent que tests/runtests et forcait la recompilation de
 # TOUTE la suite gtest a chaque `make check`, meme sans modification.
-$(TESTBIN): $(OBJS) $(SPEECHOBJS) $(TESTSRCS) $(MEDKITLIB) | $(BUILD)
-	$(CXX) $(CXXFLAGS) $(GTEST_CFLAGS) -DTEST_PCAP_FILE='"$(TEST_PCAP)"' \
-		-DSPEECH_SERVER_BIN='"$(abspath $(BIN)/speech-server)"' \
-		-DSPEECH_FIXTURES_DIR='"$(abspath tests/fixtures/speech)"' \
-		$(TESTSRCS) $(BUILDOBJSTEST) \
+$(TESTBIN): $(OBJS) $(SPEECHOBJS) $(TESTOBJS) $(MEDKITLIB) | $(BUILD)
+	$(CXX) $(CXXFLAGS) $(TESTOBJS) $(BUILDOBJSTEST) \
 		-o $(TESTBIN) $(LDFLAGS) -lcurl $(VADLD) $(GTEST_LIBS)
 
 tests: $(TESTBIN)
 
 # tests/test_speech_server.cpp runs the speech-server binary.
+# `check` runs the suites in parallel processes (tests/run_parallel.py), a
+# suite longer than a batch split into its tests; CHECK_JOBS sets how many
+# at a time (default: twice the
+# cores, at least 4: the suite mostly waits). The mcu logs go to
+# $(TESTBUILD)/run/batch-*.log. `check-serial` runs one process, as before.
+CHECK_JOBS ?= $(shell n=`nproc`; if [ $$n -gt 2 ]; then echo `expr $$n \* 2`; else echo 4; fi)
 check: $(TESTBIN) $(BIN)/speech-server
+	python3 tests/run_parallel.py $(TESTBIN) $(TESTBUILD)/run --jobs $(CHECK_JOBS)
+
+check-serial: $(TESTBIN) $(BIN)/speech-server
 	./$(TESTBIN)
 
-# Suite IPv6 (tag :ipv6, cf. tests/test_ipv6.cpp).
-# ATTENDUE EN ECHEC tant qu'IPv6 n'est pas implemente : elle n'est PAS jouee par
-# `make check`. Les tests sont prefixes DISABLED_ (exclus par defaut) et leurs
-# suites prefixees IPv6 (selectionnables par filtre) — d'ou les deux options.
+# Suite IPv6 (tag :ipv6, cf. tests/test_ipv6.cpp). `make check` joue ses tests
+# actifs ; cette cible joue aussi ceux qui restent prefixes DISABLED_.
 check-ipv6: $(TESTBIN)
 	./$(TESTBIN) --gtest_filter='IPv6*' --gtest_also_run_disabled_tests
 
-# Suite contrôle de débit (chantier rate-control, cf. tests/test_rate_control.cpp).
-# Joue AUSSI les tests DISABLED_ (caractérisation de défauts levés un a un).
-# Les mécanismes sous test sont décrits dans docs/RATE-CONTROL.md.
+# Suite contrôle de débit : tests/test_remote_rate_estimator.cpp,
+# test_overuse_detector.cpp et test_remb_throttler.cpp. Joue AUSSI les tests
+# DISABLED_. Les mécanismes sous test sont décrits dans docs/RATE-CONTROL.md.
 check-ratecontrol: $(TESTBIN)
 	./$(TESTBIN) --gtest_filter='RateControl*' --gtest_also_run_disabled_tests
 
@@ -453,18 +491,21 @@ check-senderbwe: $(TESTBIN)
 	./$(TESTBIN) --gtest_filter='SenderBWE*:TrendlineDetector*:TransportFeedbackWire*:TransportFeedbackGenerator*:TransportCCWiring*:SentPacketHistoryTest*' --gtest_also_run_disabled_tests
 
 # Suite « transcodeurs sans thread » (jsr309_transcode_sans_thread.md).
-# Tableau de bord du chantier : caracterisation, chemins inline audio/video,
+# Tableau de bord du chantier : chemins inline audio/video,
 # pont, et les scenarios de recette jouables sans appel reel.
 check-transcoder: $(TESTBIN)
-	./$(TESTBIN) --gtest_filter='TranscoderRecette*:TranscoderCharacterization*:AudioDecoderInline*:VideoDecoderInline*:AudioEncoderInline*:VideoEncoderInline*:AudioBridgingTest*:VideoBridgingTest*'
+	./$(TESTBIN) --gtest_filter='TranscoderRecette*:AudioDecoderInline*:VideoDecoderInline*:AudioEncoderInline*:VideoEncoderInline*:AudioBridgingTest*:VideoBridgingTest*'
 
 # Le prompt de comp contre le vrai Mistral (reseau et cle requis, hors check).
 check-speech-comp: $(TESTBIN)
 	./$(TESTBIN) --gtest_filter='DISABLED_SpeechCompReference*' --gtest_also_run_disabled_tests
 
-.PHONY: tests check check-ipv6 check-speech-comp check-ratecontrol check-senderbwe check-transcoder
+check-speech-pred: $(TESTBIN)
+	./$(TESTBIN) --gtest_filter='DISABLED_SpeechPredReference*' --gtest_also_run_disabled_tests
+
+.PHONY: tests check check-serial check-ipv6 check-speech-comp check-speech-pred check-ratecontrol check-senderbwe check-transcoder
 
 ############################################
 # Dependances generees automatiquement (headers -> objets)
 ############################################
--include $(wildcard $(BUILD)/*.d)
+-include $(wildcard $(BUILD)/*.d $(BUILD)/tests/*.d)

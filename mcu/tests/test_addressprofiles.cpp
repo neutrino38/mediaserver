@@ -219,7 +219,7 @@ TEST_F(AddressProfilesTest, RefuseUnNatSansAdressePubliqueV4)
 	ASSERT_TRUE(AddressProfiles::SetNat(IPAddress::Parse("198.51.100.7"), error)) << error;
 
 	EXPECT_FALSE(AddressProfiles::Freeze(error));
-	EXPECT_NE(std::string::npos, error.find("--public-ip")) << error;
+	EXPECT_NE(std::string::npos, error.find("public_ip")) << error;
 }
 
 TEST_F(AddressProfilesTest, RefuseDeDemarrerSansAucunProfil)
@@ -384,9 +384,8 @@ TEST_F(AddressProfilesTest, LeDefautEstPublicV4EtSeDeplace)
 	EXPECT_EQ(AddressProfiles::PublicV4, AddressProfiles::Default())
 		<< "comportement historique : un appel sans profil demande publicv4";
 
-	const IPAddress v6 = FirstAttached(AF_INET6, false);
-	if (!v6.IsSet())
-		GTEST_SKIP() << "pas d'adresse v6 annoncable attachee sur cet hote";
+	//AddPublic n'exige pas l'attachement : une adresse de documentation suffit.
+	const IPAddress v6 = IPAddress::Parse("2001:db8::1");
 
 	std::string error;
 	ASSERT_TRUE(AddressProfiles::AddPublic(v6, error)) << error;

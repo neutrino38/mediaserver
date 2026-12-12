@@ -9,7 +9,7 @@
 #include "speech/speechsession.h"
 
 /**
- * asr (SPEC §7.4): client audio relayed to Voxtral Realtime, its text relayed
+ * asr: client audio relayed to Voxtral Realtime, its text relayed
  * back. A relay, without a thread of its own.
  *
  * `ready` goes out once Mistral has accepted the delay: before that, nothing

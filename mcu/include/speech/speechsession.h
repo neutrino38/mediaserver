@@ -14,7 +14,7 @@
 #include "speech/speechfunction.h"
 
 /**
- * One streaming connection, one function (SPEC §7). The base carries what the
+ * One streaming connection, one function. The base carries what the
  * three functions share: `ready`, `error`, the idle and duration bounds, and
  * the close codes.
  *

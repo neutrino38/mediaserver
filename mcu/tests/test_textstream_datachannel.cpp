@@ -164,7 +164,9 @@ protected:
 	Leg b;
 };
 
-TEST_F(TextStreamDataChannel, LeCanalSOuvreSansTokenNiURL)
+// LE test de la phase : du texte écrit dans le pipe du mixeur d'un côté ressort
+// dans celui de l'autre, sans aucun détour par la couture du mixeur.
+TEST_F(TextStreamDataChannel, LeTexteTraverseLesPipesDuMixeur)
 {
 	OpenChannel();
 
@@ -175,13 +177,6 @@ TEST_F(TextStreamDataChannel, LeCanalSOuvreSansTokenNiURL)
 	//La jambe garde son port UDP : c'est celui que le `m=application` porte, et
 	//c'est StartReceiving qui l'a rendu.
 	EXPECT_GT(a.stream.GetLocalPort(),0);
-}
-
-// LE test de la phase : du texte écrit dans le pipe du mixeur d'un côté ressort
-// dans celui de l'autre, sans aucun détour par la couture du mixeur.
-TEST_F(TextStreamDataChannel, LeTexteTraverseLesPipesDuMixeur)
-{
-	OpenChannel();
 
 	a.toPeer->WriteText(L"bonjour");
 	ASSERT_TRUE(WaitUntil([&]{ return b.fromPeer->Length() >= 7; }))

@@ -1,11 +1,9 @@
 /**
- * test_use.cpp — caractérisation de Use (use.h), le compteur d'usage
- * lecteurs/écrivain historique du mcu, AVANT sa migration vers
- * std::mutex/std::condition_variable (dernier îlot pthread de la
- * synchronisation).
+ * test_use.cpp — Use (use.h), le compteur d'usage lecteurs/écrivain du mcu,
+ * bâti sur std::mutex / std::condition_variable.
  *
- * Sémantiques à préserver STRICTEMENT (c'est pour elles que std::shared_mutex
- * est disqualifié — réentrance lecteur indéfinie et préférence écrivain) :
+ * Sémantiques figées STRICTEMENT (c'est pour elles que std::shared_mutex est
+ * disqualifié — réentrance lecteur indéfinie et préférence écrivain) :
  *   - IncUse est RÉENTRANT : un même thread peut compter plusieurs fois ;
  *   - PAS de priorité écrivain : un IncUse passe PENDANT qu'un
  *     WaitUnusedAndLock attend (seule la section tenue le bloque) ;

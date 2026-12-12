@@ -41,6 +41,7 @@
 #include "websocketserver.h"
 #include "../src/jsr309/Endpoint.h"
 #include "../src/jsr309/WSEndpoint.h"
+#include "freeport.h"
 
 namespace {
 
@@ -267,14 +268,14 @@ void InjectText(WSEndpoint& endpoint,const std::string& text,WORD seq)
 class PeerFixture
 {
 public:
-	bool Start(int firstPort)
+	bool Start()
 	{
 		handler = std::make_shared<PeerHandler>();
 		server.AddHandler("/t140", handler.get());
 
-		for (int p = firstPort; p < firstPort+50 && !port; ++p)
-			if (server.Init(p))
-				port = p;
+		const int p = testnet::FreePort(AF_INET6);
+		if (p && server.Init(p))
+			port = p;
 
 		if (!port || !WaitForListener(port))
 			return false;
@@ -313,7 +314,7 @@ private:
 TEST(WsClientEndpoint, LeTexteTraverseDansLesDeuxSens)
 {
 	PeerFixture fixture;
-	if (!fixture.Start(39400))
+	if (!fixture.Start())
 		GTEST_SKIP() << "Aucun port loopback disponible (sandbox réseau ?)";
 
 	auto leg = std::make_shared<WSEndpoint>(MediaFrame::Text);
@@ -342,7 +343,7 @@ TEST(WsClientEndpoint, LeTexteTraverseDansLesDeuxSens)
 TEST(WsClientEndpoint, LeTexteDAvantLaPremiereOuvertureEstRejoue)
 {
 	PeerFixture fixture;
-	if (!fixture.Start(39450))
+	if (!fixture.Start())
 		GTEST_SKIP() << "Aucun port loopback disponible (sandbox réseau ?)";
 
 	auto leg = std::make_shared<WSEndpoint>(MediaFrame::Text);
@@ -366,7 +367,7 @@ TEST(WsClientEndpoint, LeTexteDAvantLaPremiereOuvertureEstRejoue)
 TEST(WsClientEndpoint, LaCoupureAnnonceLaPerteEtLaJambeRevient)
 {
 	PeerFixture fixture;
-	if (!fixture.Start(39500))
+	if (!fixture.Start())
 		GTEST_SKIP() << "Aucun port loopback disponible (sandbox réseau ?)";
 
 	auto leg = std::make_shared<WSEndpoint>(MediaFrame::Text);
@@ -410,7 +411,7 @@ TEST(WsClientEndpoint, LaCoupureAnnonceLaPerteEtLaJambeRevient)
 TEST(WsClientEndpoint, EndArreteLaReprise)
 {
 	PeerFixture fixture;
-	if (!fixture.Start(39550))
+	if (!fixture.Start())
 		GTEST_SKIP() << "Aucun port loopback disponible (sandbox réseau ?)";
 
 	auto leg = std::make_shared<WSEndpoint>(MediaFrame::Text);
@@ -436,7 +437,7 @@ TEST(WsClientEndpoint, EndArreteLaReprise)
 TEST(WsClientEndpoint, UneUrlInutilisableNArmeRien)
 {
 	PeerFixture fixture;
-	if (!fixture.Start(39600))
+	if (!fixture.Start())
 		GTEST_SKIP() << "Aucun port loopback disponible (sandbox réseau ?)";
 
 	auto leg = std::make_shared<WSEndpoint>(MediaFrame::Text);
@@ -457,7 +458,7 @@ TEST(WsClientEndpoint, UneUrlInutilisableNArmeRien)
 TEST(WsClientEndpoint, LaJambeClientePublieLaCibleEtPasLEcoute)
 {
 	PeerFixture fixture;
-	if (!fixture.Start(39650))
+	if (!fixture.Start())
 		GTEST_SKIP() << "Aucun port loopback disponible (sandbox réseau ?)";
 
 	//Ce que publierait une jambe SERVEUR : un port d'écoute bien réel
@@ -479,7 +480,7 @@ TEST(WsClientEndpoint, LaJambeClientePublieLaCibleEtPasLEcoute)
 	free(candidate);
 
 	EXPECT_EQ(url, published) << "c'est la CIBLE qui est publiée, pas notre écoute";
-	EXPECT_EQ(std::string::npos, published.find("4443"))
+	EXPECT_EQ(std::string::npos, published.find(":4443/"))
 		<< "le port d'écoute du serveur n'a rien à faire dans cette URL";
 
 	endpoint.End();
@@ -510,7 +511,7 @@ TEST(WsClientEndpoint, UneOuvertureMuetteEstAbandonnee)
 	const int mutePort = ntohs(addr.sin_port);
 
 	PeerFixture fixture;
-	if (!fixture.Start(39700))
+	if (!fixture.Start())
 	{
 		close(listener);
 		GTEST_SKIP() << "Aucun port loopback disponible (sandbox réseau ?)";

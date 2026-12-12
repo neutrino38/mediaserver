@@ -112,11 +112,22 @@ public:
 		return sent;
 	}
 
+	void SkipSeq(WORD howMany) { seq += howMany; }
+
 private:
 	VideoEncoder*	encoder = NULL;
 	int		width = 0;
 	int		height = 0;
 	WORD		seq = 1;
+};
+
+// Compte les demandes d'intra qui remontent à la source.
+class CountingSource : public RTPMultiplexer
+{
+public:
+	void Update() override { updates++; }
+
+	std::atomic<int> updates { 0 };
 };
 
 int CountThreads()
@@ -235,6 +246,36 @@ TEST(VideoDecoderInline, DettachConcurrentNeLibereRienSousLePaquet)
 	stop = true;
 	producer.join();
 
+	decoder.End();
+}
+
+
+// La perte d'un paquet vidéo fait remonter une demande d'intra à la SOURCE :
+// c'est le seul retour amont du décodeur.
+TEST(VideoDecoderInline, UnePerteDemandeUneIntraALaSource)
+{
+	Vp8Source vp8;
+	if (!vp8.Open(GetWidth(CIF), GetHeight(CIF), 10, 256))
+		GTEST_SKIP() << "encodeur VP8 indisponible : rien a decoder";
+
+	CountingVideoOutput output;
+	VideoDecoderJoinableWorker decoder;
+	decoder.Init(&output);
+
+	auto source = std::make_shared<CountingSource>();
+	ASSERT_EQ(1, decoder.Attach(source));
+
+	// Première image complète : elle pose le dernier numéro vu.
+	ASSERT_GT(vp8.NextFrame(16, 0, [&](RTPPacket& p){ source->Multiplex(p); }), 0);
+
+	// Trou franc dans la numérotation : plus d'un paquet manquant.
+	vp8.SkipSeq(10);
+	ASSERT_GT(vp8.NextFrame(200, 9000, [&](RTPPacket& p){ source->Multiplex(p); }), 0);
+
+	EXPECT_GT(source->updates.load(), 0)
+		<< "une perte doit remonter une demande d'intra a la source";
+
+	decoder.Dettach();
 	decoder.End();
 }
 

@@ -59,8 +59,9 @@ tail -f /var/log/mcu.log
 
 ### 3. Le serveur WebSocket doit tourner
 
-Lancez le mediaserver avec `--websocket-port`, **même si aucune jambe entrante
-n'est attendue**. Le réacteur qui pilote les connexions sortantes appartient au
+Le serveur WebSocket démarre avec le mediaserver, sur `[websocket] port` (9090
+par défaut). Il doit tourner **même si aucune jambe entrante n'est attendue**.
+Le réacteur qui pilote les connexions sortantes appartient au
 serveur WebSocket. Sans lui, `Connect` échoue tout de suite :
 
 ```
@@ -234,11 +235,18 @@ Trois cas, selon ce que présente la passerelle.
   vérification du pair est **active par défaut** et le magasin d'autorités est
   celui du système. Attendu : `-Outgoing connection [fd:…,tls]`, puis le
   scénario 1 à l'identique.
-- **Certificat signé par une autorité de plateforme.** Lancer le serveur avec
-  `--websocket-client-ca <fichier.pem>`. Trace attendue au démarrage :
+- **Certificat signé par une autorité de plateforme.** Régler dans
+  `/etc/mediaserver/mediaserver.toml`, puis redémarrer le service :
+
+  ```toml
+  [websocket.client]
+  ca = "<fichier.pem>"
+  ```
+
+  Trace attendue au démarrage :
   `-WebSocket client: extra CA ["…"]`.
 - **Sans vérification**, pour isoler un problème de certificat :
-  `--websocket-client-insecure`, qui trace
+  `[websocket.client] verify = false`, qui trace
   `-WebSocket client: peer certificate verification DISABLED`. À ne pas laisser
   en exploitation.
 
@@ -284,7 +292,7 @@ Cherchez d'abord de quel côté vient le refus.
 
 | Trace | Cause | Où regarder |
 |---|---|---|
-| `server is not running` | pas de `--websocket-port` | ligne de commande |
+| `server is not running` | la jambe est demandée alors que le serveur WebSocket est arrêté : pendant l'arrêt du mediaserver | journal d'arrêt |
 | `cannot parse url` / `unsupported scheme` | URL fausse | ce que donne la passerelle |
 | `cannot resolve "…"` | DNS, ou nom qui ne mène qu'à une adresse non routable | résolution sur la machine |
 | `cannot connect to "…"` | la passerelle n'écoute pas, ou un filtre réseau | port, pare-feu |

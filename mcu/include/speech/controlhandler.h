@@ -9,7 +9,7 @@
 #include "speech/usage.h"
 
 /**
- * The control port (SPEC §6), mounted on "/": the IP filter applies to every
+ * The control port, mounted on "/": the IP filter applies to every
  * path before anything else, the request body included.
  *
  *   POST /control/token    creates a streaming token

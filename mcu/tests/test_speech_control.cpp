@@ -1,5 +1,5 @@
 /**
- * test_speech_control.cpp — the speech-server control port (SPEC §6, §14.1):
+ * test_speech_control.cpp — the speech-server control port:
  * IP filter, token creation, voices, status. A real Abyss server on loopback.
  */
 #include <gtest/gtest.h>
@@ -68,8 +68,8 @@ protected:
 	int port = 0;
 };
 
-const char* Allowed = R"({"control": {"allow": ["127.0.0.0/8"]},
-	"voices": [{"alias": "fr-homme", "lang": "fr", "voiceId": "v-123"}]})";
+const char* Allowed = "[control]\nallow = [\"127.0.0.0/8\"]\n"
+	"[[voices]]\nalias = \"fr-homme\"\nlang = \"fr\"\nvoice_id = \"v-123\"\n";
 
 }
 
@@ -90,7 +90,7 @@ TEST_F(SpeechControl, AnAllowedAddressGetsAToken)
 
 TEST_F(SpeechControl, AnAddressOutsideTheListGets403Everywhere)
 {
-	Start(R"({"control": {"allow": ["10.0.0.0/8"]}})");
+	Start("[control]\nallow = [\"10.0.0.0/8\"]\n");
 
 	EXPECT_EQ(403, Token(R"({"function": "tts"})").status);
 	EXPECT_EQ(403, Http("127.0.0.1", port, "GET", "/control/voices").status);
@@ -117,7 +117,9 @@ TEST_F(SpeechControl, InvalidRequestsAreRefused)
 
 	EXPECT_EQ(400, Token(R"({"function": "tts", "ttl": 3601})").status);
 	EXPECT_EQ(400, Token(R"({"function": "tts", "ttl": 0})").status);
-	EXPECT_EQ(400, Token(R"({"function": "stt"})").status);
+	const speechtest::HttpResponse unknown = Token(R"({"function": "stt"})");
+	EXPECT_EQ(400, unknown.status);
+	EXPECT_NE(std::string::npos, unknown.body.find("asr, tts, comp or pred")) << unknown.body;
 	EXPECT_EQ(400, Token(R"({"ttl": 60})").status);
 	EXPECT_EQ(400, Token(R"({"function": "tts", "account": "a b"})").status);
 	EXPECT_EQ(400, Token(R"({"function": "tts", "account": ")" + std::string(65, 'a') + R"("})").status);
@@ -160,8 +162,19 @@ TEST_F(SpeechControl, TheStatusHasTwoRenderings)
 	EXPECT_EQ("unknown", body["backend"]["mistral"]["state"]) << "probe never run";
 	EXPECT_EQ(20, body["sessions"]["tts"]["max"]);
 	EXPECT_EQ(0, body["sessions"]["asr"]["open"]);
+	EXPECT_EQ(0, body["sessions"]["pred"]["max"]);
+	EXPECT_EQ(0, body["sessions"]["pred"]["open"]);
+	EXPECT_EQ(0, body["backend"]["pred"]["discarded"]);
+	EXPECT_EQ(0, body["usage"]["predTokens"]);
+
+	usage.AddPredTokens("clinique-nord", 401);
+	EXPECT_EQ(401, json::parse(Http("127.0.0.1", port, "GET", "/status/general").body)["usage"]["byAccount"]["clinique-nord"]["predTokens"]);
 
 	const std::string text = Http("127.0.0.1", port, "GET", "/status/general?format=text").body;
 	EXPECT_NE(std::string::npos, text.find("speech-server"));
 	EXPECT_NE(std::string::npos, text.find("Tokens"));
+	EXPECT_NE(std::string::npos, text.find("Mistral pred"));
+	EXPECT_NE(std::string::npos, text.find("  pred           0 / 0 / 0"));
+	EXPECT_NE(std::string::npos, text.find("pred tokens"));
+	EXPECT_NE(std::string::npos, text.find("clinique-nord  0.0 / 0 / 0 / 401"));
 }

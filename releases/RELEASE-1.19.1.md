@@ -13,6 +13,7 @@ La version publiée est la **release 4** (`1.19.1-4`). La release 2 apporte le p
 
   puis lancer `systemctl reload speech-server`. Les anciens modèles répondent encore, mais sans les apports ci-dessous
 - **La reconnaissance vocale impose la langue.** Le paramètre `lang` du flux `asr` vaut `fr` par défaut. Il est maintenant transmis à Mistral. Avant, la langue était détectée seule. Un appelant qui parle une autre langue sur un flux ouvert sans `lang` est donc transcrit comme du français
+- **Les paquets .deb portent la release dans leur version** : `mcumediaserver_1.19.1-4_amd64.deb` et `mediaserver-speech_1.19.1-4_amd64.deb`. La revision Debian est la `Release` du spec RPM. Avant, un paquet reconstruit à version égale n'était pas une mise à jour pour apt
 
 ## speech-server sur Voxtral 3
 
@@ -26,12 +27,13 @@ Documentation exploitant mise à jour : `docs/SPEECH-SERVER.md`.
 
 ## Corrections
 
-- **`--nat auto` empêchait le serveur de démarrer** avec le message « aucune reponse du serveur STUN ». La requête STUN annonçait 24 octets d'attributs qu'elle ne contenait pas. Les serveurs stricts l'ignoraient sans répondre. C'est le cas du serveur par défaut `stun.l.google.com`, et aussi de `stun.linphone.org` et `stun.miwifi.com`. Seuls quelques serveurs tolérants répondaient, par exemple `stun.liveo.fr`. Le même défaut touchait les réponses et les requêtes STUN de la négociation ICE
-
+- **`--nat auto` empêchait le serveur de démarrer** (release 4) avec le message « aucune reponse du serveur STUN ». La requête STUN annonçait 24 octets d'attributs qu'elle ne contenait pas. Les serveurs stricts l'ignoraient sans répondre. C'est le cas du serveur par défaut `stun.l.google.com`, et aussi de `stun.linphone.org` et `stun.miwifi.com`. Seuls quelques serveurs tolérants répondaient, par exemple `stun.liveo.fr`. Le même défaut touchait les réponses et les requêtes STUN de la négociation ICE
 - **Les extensions d'en-tête RTP négociées ne se perdent plus** (release 4). Le contrôleur règle une jambe en plusieurs appels `EndpointSetRTPProperties`. Chaque appel effaçait les extensions posées par le précédent. Sur une jambe BUNDLE, deux effets :
   - le serveur ne lisait plus l'extension transport-cc. Il n'envoyait donc plus de rapport d'arrivée (RTCP fmt 15) au navigateur, alors que la réponse SDP le promettait. Le navigateur réglait son débit vidéo sans ce retour
   - le serveur ne lisait plus l'extension MID. Le média passait, mais le log affichait `Unknown or unmapped extension` à chaque paquet
-- **Paquets .deb : la configuration modifiée est gardée** (release 3). `/etc/default/mediaserver` et `speech-config.json` ne sont plus des conffiles. Une mise à jour garde le fichier modifié et pose le nouveau modèle en `.dpkg-dist`, comme `%config(noreplace)` côté RPM
+
+  Une extension renégociée avec un autre identifiant remplace l'ancienne au lieu de tout effacer
+- **Paquets .deb : la configuration modifiée est gardée** (release 3). `/etc/default/mediaserver` et `speech-config.json` ne sont plus des conffiles. Une mise à jour garde le fichier modifié et pose le nouveau modèle en `.dpkg-dist`, comme `%config(noreplace)` côté RPM. Avant, dpkg posait la question à la mise à jour, et une réponse « install » écrasait la configuration de l'exploitant
 
 ## Documentation
 

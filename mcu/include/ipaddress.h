@@ -34,7 +34,7 @@ class IPEndpoint;   // adresse + port, défini plus bas
  *     et valide, PAS « l'adresse 2001:db8::1, port 5000 ». Aucune API ne doit
  *     donc découper une chaîne « adresse:port » en v6 : le port reste un
  *     argument séparé, ce que verrouille le test
- *     `IPv6Notation.AdresseEtPortNeSeConcatenentJamais`. Les fonctions qui ont
+ *     `IPAddressParse.UneAdresseQuiRessembleAUnCoupleAdressePortResteUneAdresse`. Les fonctions qui ont
  *     besoin des deux prennent le port en paramètre (`FillSockaddr`).
  *
  *  3. `::ffff:a.b.c.d` ET `a.b.c.d` SONT LE MÊME PAIR. C'est le piège n°1 du
@@ -49,7 +49,7 @@ class IPEndpoint;   // adresse + port, défini plus bas
  *   - pas de crochets à l'entrée : `[2001:db8::1]` appartient à la syntaxe des
  *     URL (RFC 3986 §3.2.2), pas à celle des adresses. `Parse` les refuse ;
  *     seul `ToUrlString()` les pose, en sortie. En SDP/ICE les champs sont
- *     séparés par des espaces : jamais de crochets (§6 de test_ipv6.cpp) ;
+ *     séparés par des espaces : jamais de crochets (§3 de test_ipv6.cpp) ;
  *   - pas de socket, pas de connexion, pas de politique : elle dit ce qu'une
  *     adresse EST, jamais ce qu'il faut en faire. La politique de rattrapage
  *     NAT reste dans `RTPSession::NatCorrectable`, qui s'appuiera sur
@@ -123,7 +123,7 @@ public:
 	 *
 	 * C'est ce dont `--public-ip` et l'auto-détection de l'adresse annoncée
 	 * ont besoin : sur une machine double pile, donner un nom est la seule
-	 * façon de laisser le résolveur trancher (§9 de test_ipv6.cpp).
+	 * façon de laisser le résolveur trancher (§7 de test_ipv6.cpp).
 	 *
 	 * SUR UN HÔTE DOUBLE PILE, LE CHOIX EST À NOUS, PAS AU RÉSOLVEUR : l'ordre
 	 * de `getaddrinfo` dépend de /etc/gai.conf et peut changer d'un appel à

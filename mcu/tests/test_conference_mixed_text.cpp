@@ -54,6 +54,7 @@
 #include "websocketconnection.h"
 #include "websocketserver.h"
 #include "xmlstreaminghandler.h"
+#include "freeport.h"
 
 namespace {
 
@@ -240,15 +241,9 @@ TEST(ConferenceMixedTextTransports, WebSocketAndDataChannelParticipantsExchangeT
 	WebSocketServer wsServer;
 	wsServer.AddHandler("/mcu", &mcu);
 
-	int wsPort = 0;
-	for (int p = 39150; p < 39200; ++p)
-	{
-		if (wsServer.Init(p))
-		{
-			wsPort = p;
-			break;
-		}
-	}
+	int wsPort = testnet::FreePort(AF_INET6);
+	if (wsPort && !wsServer.Init(wsPort))
+		wsPort = 0;
 
 	if (wsPort == 0)
 	{

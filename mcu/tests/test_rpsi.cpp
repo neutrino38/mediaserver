@@ -149,6 +149,33 @@ public:
 		return false;
 	}
 
+	// Le témoin est le paquet vide de `SendEmptyPacket` (8 octets). Avec rtcp-mux,
+	// il part sur le même socket que le RTCP, dans l'appel : un RPSI émis avant
+	// lui arrive avant lui. Rend true si le témoin arrive sans RPSI devant.
+	bool WitnessBeforeAnyRpsi(int timeoutMs)
+	{
+		while (timeoutMs > 0)
+		{
+			pollfd pfd = { fd, POLLIN, 0 };
+			const int slice = timeoutMs < 50 ? timeoutMs : 50;
+			timeoutMs -= slice;
+			if (poll(&pfd, 1, slice) <= 0)
+				continue;
+
+			BYTE buffer[MTU];
+			const ssize_t size = recv(fd, buffer, sizeof(buffer), 0);
+			if (size == 8)
+				return true;
+			if (size <= 0 || !RTCPCompoundPacket::IsRTCP(buffer, size))
+				continue;
+			// En-tête par en-tête : PSFB (206) au format 3.
+			for (ssize_t i = 0; i + 4 <= size; i += 4 * (get2(buffer, i + 2) + 1))
+				if ((buffer[i] & 0x1f) == 3 && buffer[i + 1] == 206)
+					return false;
+		}
+		return false;
+	}
+
 private:
 	int         fd = -1;
 	sockaddr_in bound {};
@@ -202,7 +229,6 @@ bool AckOnceStreamKnown(RTPSession& session, WORD pictureId, int timeoutMs)
 }
 
 const int kExpectTimeoutMs = 2000;
-const int kDenyTimeoutMs   = 500;
 
 } // namespace
 
@@ -330,7 +356,7 @@ TEST(RpsiWiring, SansFluxRecuRienNEstEmis)
 	ASSERT_EQ(1, sess.session.SetRemotePort(ip, probe.Port()));
 
 	EXPECT_EQ(sess.session.SendReferencePictureSelectionIndication(0, 0x8123), 0);
+	sess.session.SendEmptyPacket();
 
-	RpsiCapture got;
-	EXPECT_FALSE(probe.WaitForRpsi(kDenyTimeoutMs, got));
+	EXPECT_TRUE(probe.WitnessBeforeAnyRpsi(kExpectTimeoutMs));
 }

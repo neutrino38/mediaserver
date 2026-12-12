@@ -27,6 +27,7 @@
 #include "ipaddress.h"
 #include "addressprofiles.h"
 #include "medkit/stunmessage.h"
+#include "stunclient.h"
 #include "amr/amrpayload.h"
 extern "C" {
 #include <libavutil/base64.h>
@@ -2970,6 +2971,8 @@ void RTPSession::ProcessSTUN(STUNMessage* stun,const IPEndpoint& from_addr)
 	//ignorées, ce qui empêchait toute validation de connectivité côté offreur.
 	else if (type==STUNMessage::Response && method==STUNMessage::Binding)
 	{
+		if (TakeStunProbeResponse(stun,from_addr))
+			return;
 		Log("ICE: réception Binding Response de %s:%d [%p]\n",
 			from_addr.Address().ToString().c_str(), from_addr.Port(), this);
 		//Validation pragmatique (parité avec le niveau ICE existant : pas de
@@ -3427,6 +3430,61 @@ bool RTPSession::SetPollGroup(RtpSessionSet* group)
 		return Error("-RTPSession: groupe de poll pose apres Init, refuse [%p]\n",this);
 
 	pollGroup = group;
+	return true;
+}
+
+bool RTPSession::SendStunProbe(const IPEndpoint& server, const BYTE* transId)
+{
+	{
+		std::lock_guard<std::mutex> lock(stunProbeMutex);
+		if (!stunProbePending || memcmp(stunProbeTransId,transId,sizeof(stunProbeTransId)))
+			stunProbeAnswered = false;
+		memcpy(stunProbeTransId,transId,sizeof(stunProbeTransId));
+		stunProbeServer  = server;
+		stunProbePending = true;
+	}
+
+	STUNMessage request(STUNMessage::Request,STUNMessage::Binding,stunProbeTransId);
+	BYTE  buffer[MTU];
+	DWORD len = request.NonAuthenticatedFingerPrint(buffer,sizeof(buffer));
+
+	std::lock_guard<std::mutex> lock(wireMutex);
+	if (simSocket==FD_INVALID)
+		return false;
+	const IPEndpoint to = Dest(server.Address(),server.Port());
+	return sendto(simSocket,buffer,len,0,to,to.Len())==(ssize_t)len;
+}
+
+bool RTPSession::WaitStunProbe(DWORD timeoutMs, IPAddress& mapped, WORD& port)
+{
+	std::unique_lock<std::mutex> lock(stunProbeMutex);
+	if (!stunProbeCond.wait_for(lock,std::chrono::milliseconds(timeoutMs),[this]{ return stunProbeAnswered; }))
+		return false;
+	mapped = stunProbeMapped;
+	port   = stunProbePort;
+	return true;
+}
+
+//Called by the reactor: copies and wakes up, nothing more.
+bool RTPSession::TakeStunProbeResponse(STUNMessage* stun, const IPEndpoint& from)
+{
+	std::lock_guard<std::mutex> lock(stunProbeMutex);
+	if (!stunProbePending
+	    || !SameAddr(from.Address(),stunProbeServer.Address())
+	    || from.Port()!=stunProbeServer.Port())
+		return false;
+
+	IPAddress mapped;
+	WORD port = 0;
+	if (!StunClient::DecodeMapped(stun,stunProbeTransId,mapped,port))
+	{
+		Debug("-RTPSession STUN probe: response without a usable mapped address [%p]\n",this);
+		return true;
+	}
+	stunProbeMapped   = mapped;
+	stunProbePort     = port;
+	stunProbeAnswered = true;
+	stunProbeCond.notify_all();
 	return true;
 }
 

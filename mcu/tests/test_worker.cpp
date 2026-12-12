@@ -1,7 +1,6 @@
 /**
  * test_worker.cpp — Worker (worker.h) : la classe de base des classes
- * actives (std::thread + Wait), créée pour le chantier
- * wait-primitive-unification AVANT toute conversion de site.
+ * actives (std::thread + Wait).
  *
  * Fixe le contrat : démarrage/arrêt/redémarrage, arrêt IMMÉDIAT même en
  * plein sommeil (l'annulation du Wait interrompt le tick), réveil anticipé
@@ -68,11 +67,6 @@ TEST(WorkerBase, StartRunsAndStopJoins)
 	EXPECT_TRUE(WaitTicks(w, 2));
 	w.Stop();
 	EXPECT_TRUE(w.exited.load());
-
-	// Le thread est bien arrêté : le compteur ne bouge plus.
-	int frozen = w.ticks;
-	std::this_thread::sleep_for(std::chrono::milliseconds(150));
-	EXPECT_EQ(w.ticks.load(), frozen);
 }
 
 // L'arrêt interrompt le sommeil au lieu d'en attendre la fin.

@@ -4,6 +4,7 @@
 #include <string>
 #include <vector>
 #include "xmlrpcserver.h"
+#include "publicconnectivity.h"
 
 class MCU;
 class JSR309Manager;
@@ -72,6 +73,9 @@ public:
 			bool		isDefault;
 			std::string	bindAddress;
 			std::string	announcedAddress;
+			// Empty when the profile is unavailable.
+			std::string	source;
+			std::string	interface;
 		};
 		std::vector<Profile>	profiles;
 		std::string		defaultProfile;
@@ -82,6 +86,8 @@ public:
 		std::string	webSocketUrl;
 		bool		moteli;
 		int		eventQueueExpiresSecs;
+		// [network] stun_check_secs: what a STUN server sees of each public profile.
+		PublicConnectivity::State	publicConnectivity;
 
 		// Charge
 		int		conferences;
@@ -116,7 +122,7 @@ public:
 	// Les deux services sont OBSERVÉS, jamais possédés : ils vivent dans main().
 	// startedAt : instant de démarrage du processus, seule source de l'uptime.
 	StatusHandler(MCU *mcu,JSR309Manager *jsr309,time_t startedAt,int eventQueueExpiresSecs,
-		      SpeechService *speech = NULL);
+		      SpeechService *speech = NULL,PublicConnectivity *connectivity = NULL);
 
 	virtual int ProcessRequest(TRequestInfo *req,TSession * const ses);
 
@@ -130,6 +136,7 @@ private:
 	MCU		*mcu;
 	JSR309Manager	*jsr309;
 	SpeechService	*speech;
+	PublicConnectivity *connectivity;
 	time_t		startedAt;
 	int		eventQueueExpiresSecs;
 };

@@ -151,18 +151,12 @@ protected:
 	Peer b;
 };
 
-TEST_F(SCTPLoopback, LAssociationSEtablitDesDeuxCotes)
-{
-	ASSERT_TRUE(PumpUntil(a,b,[&]{ return a.sctp.IsUp() && b.sctp.IsUp(); }));
-
-	EXPECT_TRUE(a.sctp.IsUp());
-	EXPECT_TRUE(b.sctp.IsUp());
-}
-
 TEST_F(SCTPLoopback, LeCanalSOuvreDesDeuxCotesSurLeMemeFlux)
 {
 	EstablishChannel();
 
+	EXPECT_TRUE(a.sctp.IsUp());
+	EXPECT_TRUE(b.sctp.IsUp());
 	EXPECT_EQ(1,a.opens);
 	EXPECT_EQ(1,b.opens);
 	EXPECT_EQ((WORD)1,a.t140.GetStreamId());

@@ -139,9 +139,13 @@ TEST(RtmpCacheRace, UnAbonneRejoueLeCachePendantQuUneTrameLEtend)
 	producer.join();
 
 	EXPECT_GT(produced.load(), 0) << "le producteur n'a envoye aucune trame";
-	// Le rejeu n'est pas garanti a chaque tour (le cache peut venir d'etre
-	// vide par une intra), mais il doit avoir eu lieu.
-	EXPECT_GT(listener.frames.load(), 0) << "aucun rejeu du cache observe";
+	// Pendant les tours, le producteur peut rester bloque entre le Clear d'une
+	// intra et son ajout au cache : chaque tour voit alors un cache vide. Le
+	// rejeu se verifie donc une fois le producteur arrete.
+	StubStreamListener late;
+	stream.AddMediaListener(&late);
+	stream.RemoveMediaListener(&late);
+	EXPECT_GT(late.frames.load(), 0) << "aucun rejeu du cache observe";
 }
 
 /* ========================================================================== *

@@ -13,7 +13,7 @@
 #include "speech/tokenstore.h"
 
 /**
- * GET /streaming/<function>/<token>?lang=&voice=&delay= (SPEC §7.1).
+ * GET /streaming/<function>/<token>?lang=&voice=&delay=.
  *
  * Answers 400/403/404/429/503 before the 101, otherwise hands the connection
  * to a session built by the function's factory, and owns that session until

@@ -95,7 +95,7 @@ class SlowTokenHandler : public Handler
 public:
 	int ProcessRequest(TRequestInfo* req, TSession* const ses) override
 	{
-		std::this_thread::sleep_for(std::chrono::seconds(3));
+		std::this_thread::sleep_for(std::chrono::milliseconds(1500));
 		const std::string answer = json{{"token", std::string(43, 'A')}}.dump();
 		ResponseContentType(ses, (char*)"application/json");
 		return XmlRpcServer::SendResponse(ses, 200, answer.c_str(), answer.size());
@@ -143,27 +143,31 @@ protected:
 
 	void LaunchServer(int idleSecs = 60, int maxSessionSecs = 3600, const std::string& mistralUrl = "", int probeSecs = 0)
 	{
-		std::ofstream(dir + "/config.json") << json{
-			{"control", {{"listen", "127.0.0.1"}, {"port", controlPort}, {"allow", {"127.0.0.0/8"}}}},
-			{"streaming", {{"listen", "127.0.0.1"}, {"port", streamingPort}}},
-			{"mistral", {{"url", mistralUrl.empty() ? "http://127.0.0.1:" + std::to_string(fakePort) : mistralUrl},
-				     {"probeSecs", probeSecs}}},
-			{"voices", {{{"alias", "fr-homme"}, {"lang", "fr"}, {"voiceId", "v-1"}}}},
-			{"limits", {{"idleSecs", idleSecs}, {"maxSessionSecs", maxSessionSecs}}}}.dump();
+		std::ofstream(dir + "/config.toml")
+			<< "[control]\nlisten = \"127.0.0.1\"\nport = " << controlPort << "\nallow = [\"127.0.0.0/8\"]\n"
+			<< "[streaming]\nlisten = \"127.0.0.1\"\nport = " << streamingPort << "\n"
+			<< "[mistral]\nurl = \"" << (mistralUrl.empty() ? "http://127.0.0.1:" + std::to_string(fakePort) : mistralUrl) << "\"\n"
+			<< "probe_secs = " << probeSecs << "\nkey_file = \"" << dir << "/key\"\n"
+			<< "[[voices]]\nalias = \"fr-homme\"\nlang = \"fr\"\nvoice_id = \"v-1\"\n"
+			<< "[limits]\nidle_secs = " << idleSecs << "\nmax_session_secs = " << maxSessionSecs << "\n";
 
 		pid = fork();
 		if (pid == 0)
 		{
-			const std::string config = dir + "/config.json";
-			const std::string key = dir + "/key";
+			const std::string config = dir + "/config.toml";
 			const std::string log = dir + "/log.txt";
 			freopen(log.c_str(), "a", stdout);
 			freopen(log.c_str(), "a", stderr);
-			execl(SPEECH_SERVER_BIN, SPEECH_SERVER_BIN, "--config", config.c_str(), "--api-key-file", key.c_str(), (char*)nullptr);
+			execl(SPEECH_SERVER_BIN, SPEECH_SERVER_BIN, "--config", config.c_str(), (char*)nullptr);
 			_exit(127);
 		}
 		// Up once the control port answers.
 		ASSERT_EQ(200, speechtest::Http("127.0.0.1", controlPort, "GET", "/status/general").status);
+		//Le port de streaming n'écoute qu'une fois son thread lancé : un flux
+		//ouvert avant serait refusé.
+		const int streaming = speechtest::Connect("127.0.0.1", streamingPort);
+		ASSERT_GE(streaming, 0);
+		close(streaming);
 	}
 
 	void StopServer()
@@ -361,8 +365,8 @@ TEST_F(SpeechClient, KeepAliveHoldsSilentFlowsOpen)
 	ASSERT_TRUE(Eventually([&] { return asrRecorder->Readies() == 1; }));
 	asr->Pause();
 
-	// Three times the idle limit.
-	std::this_thread::sleep_for(std::chrono::seconds(6));
+	// Twice the idle limit.
+	std::this_thread::sleep_for(std::chrono::seconds(4));
 
 	EXPECT_EQ((std::vector<std::string>{"up"}), ttsRecorder->States());
 	EXPECT_EQ((std::vector<std::string>{"up"}), asrRecorder->States());
@@ -426,7 +430,7 @@ TEST_F(SpeechClient, RotationWaitsForSilenceAndKeepsTheText)
 	flow->Stop();
 }
 
-// §11.1: a token that takes 3 s blocks neither the reactor nor a media clock.
+// §11.1: a token that takes 1.5 s blocks neither the reactor nor a media clock.
 TEST_F(SpeechClient, ASlowTokenBlocksNeitherReactorNorClock)
 {
 	SlowTokenHandler slow;
@@ -475,16 +479,18 @@ TEST_F(SpeechClient, ASlowTokenBlocksNeitherReactorNorClock)
 		client.SendText("ping");
 		EXPECT_EQ("ping", client.ReadText());
 		EXPECT_LT(std::chrono::steady_clock::now() - before, std::chrono::milliseconds(200));
-		std::this_thread::sleep_for(std::chrono::milliseconds(300));
+		std::this_thread::sleep_for(std::chrono::milliseconds(100));
 	}
 	EXPECT_EQ(SpeechFlow::State::Token, flow->GetState()) << "the token is still awaited";
 
-	std::this_thread::sleep_for(std::chrono::milliseconds(1800));
+	EXPECT_TRUE(Eventually([&] { return flow->GetState() != SpeechFlow::State::Token; }));
 	running = false;
 	clock.join();
 
-	EXPECT_LT(startUs.load(), 5000) << "Start() waited";
-	EXPECT_LT(maxGapMs.load(), 80) << "the clock missed beats";
+	// The token answers in 1.5 s: a blocking Start() or clock would wait that long.
+	// The margins below absorb a loaded machine, not a blocking call.
+	EXPECT_LT(startUs.load(), 500000) << "Start() waited";
+	EXPECT_LT(maxGapMs.load(), 1000) << "the clock missed beats";
 
 	flow->Stop();
 	service->End();

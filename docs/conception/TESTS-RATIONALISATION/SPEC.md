@@ -373,14 +373,15 @@ Décision du mainteneur (2026-09-12) : corriger. État :
 
 | Où | Quoi | État |
 |---|---|---|
-| `rembthrottler.h` `OnEstimateChanged` | sous plafond externe qui borne, une hausse franche de la mesure locale réémettait un TMMBR de valeur identique | corrigé ; en dialecte collant une annonce identique ne part pas, la mesure est retenue pour la levée du plafond. Test `EnTMMBRUneHausseLocaleSousPlafondNeReditPasLePlafond` |
-| `rembthrottler.h` `RaiseIsInformative` | comparait le débit du pair à la mesure locale, pas à la valeur annoncée | corrigé ; comparaison à `lastAnnounced`. Test `UneHausseDuPlafondQueLePairDepasseDejaNEmetPas` |
+| `rembthrottler.h` `OnEstimateChanged` | sous plafond externe qui borne, une hausse franche de la mesure locale réémettait un TMMBR de valeur identique | corrigé ; en dialecte collant une annonce identique ne part pas, la mesure est retenue pour la levée du plafond. Ligne « TMMBR, hausse locale franche sous un plafond qui borne » de `RateControlThrottler.ChaqueCaseDeLaMatriceDecide` |
+| `rembthrottler.h` `RaiseIsInformative` | comparait le débit du pair à la mesure locale, pas à la valeur annoncée | corrigé ; comparaison à `lastAnnounced`. Ligne « TMMBR, plafond relevé, pair au-delà de l'annonce » de la même table |
 | `rtpsession.cpp` (réception DTLS) | un ClientHello reçu avant `SetRemoteCryptoDTLS` était jeté, le pair retransmettait à 1 s | corrigé ; le datagramme est gardé et rejoué après `dtls.Init()`. Preuve : les tests data channel qui négocient l'actif avant le passif passent de ~1 s à ~60 ms sans changer les fixtures |
 | `rtpsession.cpp` `SetRemotePort` | l'observation périmée brûlait le one-shot après re-INVITE | corrigé ; observation oubliée avec la réouverture du droit. Test inversé et renommé `AMovedPeerIsFollowedEvenWhenSendingContinues`. Le changement de port seul (`PortOnlyMappingChangeIsNotFollowed`) reste caractérisé, décision du mainteneur |
 | `amf.cpp` | `AMFNumber::GetNumber()` rendait 2^-1023 pour zéro | corrigé ; test `Amf.NumberZeroRoundTrip` (deux signes) |
 | `libmedikit/red.cpp` | `skip` en `WORD` débordable ; `headers` non vidé sur longueur mensongère | corrigé ; `Red.TailleRedondanceMensongere` asserte `GetRedundantCount()==0` |
 | `stunclient.cpp` | un littéral IPv6 finissait en « sans adresse IPv4 » | corrigé ; refus explicite « IPv6 non pris en charge », testé sur `[2001:db8::1]:3478` et `::1` |
 | `worker.h` | commentaire « aucun site converti » | réécrit |
+| `libmedikit/medkit/tools.h` `isZeroTime` | `!(tv_sec & tv_usec)` : une heure dont les deux champs n'ont aucun bit commun passait pour zéro. Le repli de renégociation se refermait au hasard (5 échecs sur 500 de `RtpRenegotiation`), le RTT RTCP n'était parfois pas calculé | corrigé ; test `Tools.IsZeroTimeNeConfondPasDesChampsSansBitCommun` |
 
 Le §2.2 (ordre DTLS dans les fixtures) n'est plus nécessaire : la production
 absorbe l'ordre inverse. Les fixtures restent telles quelles et servent de
@@ -391,26 +392,98 @@ garde-fou au correctif.
 Chaque étape est un jeu de changements autonome, testable seul. L'ordre suit
 le rapport gain/risque.
 
-1. **Compilation par objet** (§2.1), les deux Makefiles. Aucun test touché.
-   Gain : 2 min 51 s → quelques secondes par itération.
-2. **Ordre DTLS** dans deux fixtures (§2.2). −9 s.
-3. **Attentes courtes sans changement de sens** : `kDenyTimeoutMs`, `Drain`,
-   sommeils « pour laisser démarrer » ramenés à 3-5 ticks du mécanisme, images
-   par phase dans la recette, toile CIF, `SetInitialDelay` dans `Mp4Prologue`,
-   attentes inutiles retirées (`RpsiWiring`, `StartRunsAndStopJoins`). −15 s
-   environ.
-4. **Témoin ordonné** sur les huit attentes négatives RTP (§2.5). −4 s.
-5. **Suppressions strictes et tautologies**, famille par famille, un commit par
-   fichier pour garder le `blame`.
+1. **Compilation par objet** (§2.1). **Fait pour le mcu** : un fichier de
+   test modifié se recompile en 13 s, au lieu de 2 min 51 s. Reste
+   libmedikit, un sous-module : son Makefile se change dans son propre dépôt.
+   **Exécution parallèle** : `make check` répartit les suites entre plusieurs
+   processus (`mcu/tests/run_parallel.py`). Une suite plus longue qu'un lot
+   est coupée en ses tests, qui doivent donc passer seuls : les règles sont
+   dans `mcu/tests/README.md`.
+   Mesuré sur une machine à 2 cœurs : 220 s en séquentiel, 66 à 75 s avec
+   4 processus. Elle a révélé quatre tests qui supposaient une machine au
+   repos ; leurs bornes sont corrigées (`RtmpCacheRace`, `RtpRenegotiation`,
+   `VideoEncoderInline`, `SpeechClient`).
+2. **Ordre DTLS** dans deux fixtures (§2.2). **Sans objet** : la production
+   rejoue le ClientHello arrivé trop tôt (§5), les fixtures restent telles
+   quelles et servent de garde-fou.
+3. **Attentes courtes sans changement de sens**. **Fait**, sauf
+   `Mp4Prologue`, qui vit dans libmedikit. La recette vidéo nourrit des images
+   jusqu'à voir la sortie attendue (SSRC neuf, codec neuf) : 9 s → 3,6 s.
+   `EveryCompositionTypeComposes` compose sur une toile CIF : 1,1 s → 0,2 s.
+   `StartRunsAndStopJoins` ne dort plus. Les sommeils de 100 à 150 ms des
+   primitives bloquantes (`UsePrimitive`, `RtpSessionSet`, `WaitPrimitive`)
+   restent : ce sont de vraies attentes négatives, sans mécanisme cadencé.
+4. **Témoin ordonné** (§2.5). **Fait.** `RtpRenegotiation`,
+   `RTPEndpointCodec` et `RpsiWiring` ont un témoin exact : un paquet accepté
+   derrière le paquet observé, ou le paquet vide de `SendEmptyPacket`, sur le
+   même socket. `RtpLatching` observe la cible d'envoi, qui ne renvoie rien à
+   la sonde : le test prouve que le paquet du pair est traité
+   (`GetStatistics`), puis émet une seule fois. Chaque témoin a été vérifié par
+   mutation. Les cinq suites passent de ~10 s à 2 s.
+5. **Suppressions strictes et tautologies**, un commit par fichier. **Fait**,
+   avec trois écarts à §4 constatés en relisant le code :
+   - `test_transcoder_characterization.cpp` n'était pas un doublon strict :
+     un SSRC par run, le pas d'horodatage constant et les fins d'image
+     marquées n'étaient vérifiés nulle part ailleurs. Ces assertions sont
+     passées dans `AudioEncoderInline` et `VideoEncoderInline` avant la
+     suppression.
+   - `McuConferenceExpiry` garde quatre tests, pas trois :
+     `InFlightReferenceSurvivesExpiry` passe aussi par
+     `MCU::DeleteQueueOwners`.
+   - Les primitives d'attente n'ont pas de doublon strict : `Wait` est
+     attendu par `WaitSignal`, `WaitQueue` par `WaitUntil` ; le destructeur
+     de `WaitQueue` lui est propre. Rien n'est supprimé.
+   - Data channel : le test UTF-8 de `TextStreamDataChannel` reste, il couvre
+     la conversion `wstring` ↔ UTF-8 du mixeur.
 6. **Tables de cas** : amortisseur de débit (§3.1) d'abord, avec les six cas
    manquants ajoutés ; puis détecteur (§3.2), RTCP, en-tête RTP, VP8.
+   **Amortisseur fait** : les 24 tests de `RateControlThrottler` deviennent
+   une table de 40 cases (`ChaqueCaseDeLaMatriceDecide`) et les trois
+   scénarios ci-dessus. Les cases nouvelles : REMB, plafond qui ne mord pas
+   après la période (émet la mesure) ; plafond avant toute annonce, dans les
+   deux dialectes (émet le plafond) ; levée du plafond en TMMBR (émet la
+   mesure) ; frontière de tolérance du pair (105 % émet, 106 % non). Les deux
+   défauts du tableau ci-dessus y sont deux lignes ordinaires.
+   **Détecteur fait** : un seul nourrisseur par phases (`DetectorScenario` :
+   régulier, à-coup, dérive, gigue, GOP, pertes) remplace les quatre helpers.
+   Quinze tests deviennent `RateControlDetector.ChaqueScenarioRendSonVerdict`
+   (14 scénarios). Les deux doublons de pertes sont retirés. Les trois
+   invariants de Kalman et `UneGigueNAffaissePasLEstimation` restent à part.
+   La région n'a plus d'effet sur le seuil : les lignes BelowMax et NearMax
+   exigent toutes deux zéro épisode, plus fort que l'égalité d'avant. Le
+   critère RTT reste sans test direct.
+   **RTCP fait** : les 14 paquets menteurs sont une table
+   (`RtcpHardening.AucunPaquetMenteurNeFaitLireHorsDuDatagramme`), chaque
+   ligne jouée derrière la page de garde. **En-tête RTP fait** : les 7 rejets,
+   bourrages menteurs compris, sont une table
+   (`RtpHeader.UnPaquetMenteurEstRejeteSansTailleAbsurde`). **VP8 laissé en
+   l'état** : ses tests sont dans le sous-module libmedikit.
 7. **Crochets de production** (§2.3, §2.4) : horloge injectable JSR-309, grâce
    en millisecondes, tick du mixeur texte, délais STUN, lecture MP4 sans
-   cadencement. À faire après le reste : chacun est une modification de
-   production, petite mais à relire.
+   cadencement. **Non retenue** : chacun modifie la production, et le risque
+   n'est pas jugé proportionné au gain de durée.
 8. **Fusions de fichiers** et en-têtes à réécrire (`test_ipv6.cpp`,
    primitives d'attente, Makefile, `TEST.md`, `mcu/tests/README.md`,
-   `docs/RATE-CONTROL.md` §14 et §17).
+   `docs/RATE-CONTROL.md` §14 et §17). **Fait**, sans perte de test :
+   - `test_rtp.cpp` réunit `test_rtp_rtcp.cpp` (partie RTP) et
+     `test_rtp_header_hardening.cpp` ;
+   - `test_rtcp.cpp` réunit `test_rtcp_hardening.cpp` et `RtcpAdversarial` ;
+   - `test_rtmp.cpp` réunit les trois fichiers RTMP ;
+   - `test_transport_feedback.cpp` absorbe le générateur, avec un seul
+     `WireRoundTrip` ;
+   - `test_rate_control.cpp` devient les trois fichiers de §3.5 ;
+   - `RTPBuffer` passe dans `test_rtpbuffer.cpp`.
+   `docs/RATE-CONTROL.md` §14 ne nommait aucun fichier : seul §17 change.
+   **Réduction IPv6 (§4.4) faite** : 38 tests deviennent 11. Une table par
+   appelant (`SetRemotePort`, `SetAnnouncedIp`, `AddICECandidate`) prouve le
+   câblage ; les cas de notation et de plage restent dans
+   `test_ipaddress.cpp`. Les tests ICE n'assertaient que « non nul », or
+   `AddICECandidate` rend 1 aussi quand il ignore un candidat : leur table porte
+   deux refus, seuls à prouver la lecture de l'adresse. Le test de priorité
+   entre familles, qui ne pouvait pas échouer, est retiré.
+   `LeDefautEstPublicV4EtSeDeplace` tourne partout avec `2001:db8::1`.
+   `AccepteUneAdresseInterneV6QuelleQueSoitSaPlage` reste sauté sans v6
+   attachée : `AddInternal` exige l'attachement.
 
 Pour toute suppression : la règle de `TEST.md` s'applique, un garde-fou dont
 le pouvoir de détection a été vérifié par mutation ne se supprime pas, et

@@ -957,7 +957,8 @@ donnerait un contrôle d'émission aux pattes sans transport-cc.
 | `third_party/fontventa/libmedikit/vp8/vp8frameheader.cpp` | la lecture des drapeaux de référence VP8 |
 | `third_party/fontventa/libmedikit/vp8/vp8decoder.cpp` | l'armement de l'acquittement RPSI |
 
-Tests : `mcu/tests/test_rate_control.cpp`, `test_sender_bwe.cpp`, `test_bitrate_probe.cpp`,
+Tests : `mcu/tests/test_remote_rate_estimator.cpp`, `test_overuse_detector.cpp`,
+`test_remb_throttler.cpp`, `test_sender_bwe.cpp`, `test_bitrate_probe.cpp`,
 `test_rtp_pacer.cpp`, `test_rpsi.cpp`,
 `third_party/fontventa/libmedikit/tests/test_vp8_frameheader.cpp` (parseur
 d'en-tête VP8 et conditions d'acquittement) et `test_video_encoder_reconfig.cpp`

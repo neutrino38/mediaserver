@@ -5,7 +5,7 @@
 #include <vector>
 
 /**
- * Turns the model's answer into a corrected text (SPEC §7.5). A pure class.
+ * Turns the model's answer into a corrected text. A pure class.
  *
  * The model gives word pairs, never positions nor a rewritten text: this
  * class finds each word in the text sent, and keeps only what is a

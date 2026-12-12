@@ -44,6 +44,7 @@
 #include "pipeaudiooutput.h"
 #include "pipetextinput.h"
 #include "pipetextoutput.h"
+#include "rtpsessionset.h"
 #include "../src/jsr309/RTPEndpoint.h"
 
 namespace {
@@ -306,6 +307,9 @@ TEST(ConsumerThreads, RTPEndpointRendSonThreadDeDemuxAChaqueCycle)
 // ~std::thread appelle std::terminate().
 TEST(ConsumerThreads, RTPEndpointEndJointLeThreadSansStopReceiving)
 {
+	//Le réacteur commun naît au premier usage et ne meurt jamais : lancé seul,
+	//ce test le compterait comme une fuite.
+	RtpSessionSet::Default();
 	const int before = SettledThreadCount();
 
 	{

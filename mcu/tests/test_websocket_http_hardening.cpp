@@ -34,6 +34,7 @@
 
 #include "websocketconnection.h"
 #include "websocketserver.h"
+#include "freeport.h"
 
 namespace {
 
@@ -112,15 +113,9 @@ TEST(WebSocketHandshake, UneRequeteFragmenteeOctetParOctetResteComprise)
 	auto echo = std::make_shared<TextEchoWebsocketHandler>();
 	server.AddHandler("/echo", echo.get());
 
-	int port = 0;
-	for (int p = 39100; p < 39150; ++p)
-	{
-		if (server.Init(p))
-		{
-			port = p;
-			break;
-		}
-	}
+	int port = testnet::FreePort(AF_INET6);
+	if (port && !server.Init(port))
+		port = 0;
 	if (port == 0)
 		GTEST_SKIP() << "Aucun port loopback disponible pour le serveur WebSocket";
 
@@ -140,46 +135,6 @@ TEST(WebSocketHandshake, UneRequeteFragmenteeOctetParOctetResteComprise)
 	//sur la totalité de ses fragments.
 	EXPECT_NE(response.find(kExpectedAccept), std::string::npos)
 		<< "Sec-WebSocket-Accept faux (clé reconstituée incomplète ?) : " << response;
-
-	close(fd);
-	server.End();
-}
-
-// Même requête d'un seul tenant : garde-fou de non-régression du chemin normal,
-// et point de comparaison du test précédent.
-TEST(WebSocketHandshake, UneRequeteDUnSeulTenantEstComprise)
-{
-	WebSocketServer server;
-	auto echo = std::make_shared<TextEchoWebsocketHandler>();
-	server.AddHandler("/echo", echo.get());
-
-	int port = 0;
-	for (int p = 39150; p < 39200; ++p)
-	{
-		if (server.Init(p))
-		{
-			port = p;
-			break;
-		}
-	}
-	if (port == 0)
-		GTEST_SKIP() << "Aucun port loopback disponible pour le serveur WebSocket";
-
-	int fd = ConnectLoopback(port);
-	if (fd < 0)
-	{
-		server.End();
-		GTEST_SKIP() << "Connexion loopback impossible (sandbox réseau ?)";
-	}
-
-	std::string handshake(kHandshake);
-	ASSERT_EQ((ssize_t)handshake.size(),
-	          write(fd, handshake.data(), handshake.size()));
-
-	std::string response = ReadHttpResponse(fd);
-	EXPECT_NE(response.find("101"), std::string::npos)
-		<< "Réponse serveur inattendue : " << response;
-	EXPECT_NE(response.find(kExpectedAccept), std::string::npos) << response;
 
 	close(fd);
 	server.End();

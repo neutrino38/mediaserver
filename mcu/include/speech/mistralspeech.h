@@ -5,7 +5,7 @@
 #include <string>
 
 /**
- * Server-Sent Events, fed as the bytes arrive (SPEC §4.2: the TTS stream).
+ * Server-Sent Events, fed as the bytes arrive (the TTS stream).
  */
 class SseParser
 {

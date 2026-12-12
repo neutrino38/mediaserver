@@ -27,6 +27,7 @@
 
 #include "websocketserver.h"
 #include "websocketconnection.h"
+#include "freeport.h"
 
 namespace {
 
@@ -126,16 +127,9 @@ TEST(WebSocketEcho, HandshakeAndTextEcho)
 	auto echo = std::make_shared<TextEchoWebsocketHandler>();
 	server.AddHandler("/echo", echo.get());
 
-	//Cherche un port libre dans une plage haute peu susceptible d'être occupée.
-	int port = 0;
-	for (int p = 39050; p < 39100; ++p)
-	{
-		if (server.Init(p))
-		{
-			port = p;
-			break;
-		}
-	}
+	int port = testnet::FreePort(AF_INET6);
+	if (port && !server.Init(port))
+		port = 0;
 	if (port == 0)
 		GTEST_SKIP() << "Aucun port loopback disponible pour le serveur WebSocket";
 
@@ -160,7 +154,9 @@ TEST(WebSocketEcho, HandshakeAndTextEcho)
 	std::string response = ReadHttpResponse(fd);
 	ASSERT_NE(response.find("101"), std::string::npos)
 		<< "Réponse serveur inattendue : " << response;
-	EXPECT_NE(response.find("Sec-WebSocket-Accept"), std::string::npos);
+	//Valeur de référence de la RFC 6455 §1.3 pour la clé ci-dessus.
+	EXPECT_NE(response.find("Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo="), std::string::npos)
+		<< "Sec-WebSocket-Accept faux : " << response;
 
 	//--- Échange d'une trame texte -------------------------------------------
 	const std::string payload = "hello websocket";

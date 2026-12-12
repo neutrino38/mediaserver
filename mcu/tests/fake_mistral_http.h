@@ -1,7 +1,7 @@
 /**
  * fake_mistral_http.h — a local Voxtral TTS for the tts tests, on Abyss.
  *
- * POST /v1/audio/speech answers in SSE, like Mistral (SPEC §4.2). The text
+ * POST /v1/audio/speech answers in SSE, like Mistral. The text
  * chooses the behaviour: "REJECT" gives 403, "FAIL" gives 500, "SLOW" sends
  * ten deltas 300 ms apart, "FIXTURE" replays the lot 0 recording byte for
  * byte; anything else is three deltas of a 440 Hz sine, 0.2 s each.
