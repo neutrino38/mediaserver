@@ -2,7 +2,7 @@ Name:      %name
 Version:   %version
 #Ne pas enlever le .ives a la fin de la release !
 #Cela est utilise par les scripts de recherche de package.
-Release:   2.ives%{?dist}
+Release:   1.ives%{?dist}
 Summary:   [IVeS] librairies partag꦳ pour asterisk de Fontventa.
 Vendor:    IVeS / Fontventa
 Group:     Applications/Internet
@@ -175,6 +175,15 @@ fi
 %license %{_defaultlicensedir}/mediaserver-speech-%{version}/LICENSE.md
 
 %changelog
+* Fri Dec 25 2026 Emmanuel BUU <emmanuel.buu@ives.fr>
+- version 1.21.0
+- mediaserver : le texte passe sur un data channel que NOUS offrons. Un
+  remoteSctpPort a 0 (SetupDataChannel, SetupParticipantDataChannel) dit que
+  le pair n'a encore rien publie : le serveur cree alors le canal t140
+  lui-meme, comme RFC 8865 le demande a l'offrant. Personne ne l'ouvrait, et
+  le texte ne passait dans aucun sens vers un client qui l'attend
+- deux canaux t140 ouverts en meme temps : le flux le plus bas est retenu
+
 * Fri Dec 04 2026 Emmanuel BUU <emmanuel.buu@ives.fr>
 - version 1.20.0, release 2
 - mediaserver : controle periodique des adresses publiques par STUN, depuis
