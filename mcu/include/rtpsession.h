@@ -377,6 +377,9 @@ public:
 	//SRTP, donc onDTLSSetup ne lui dit jamais rien : c'est ainsi qu'un porteur de
 	//data channel sait qu'il peut commencer à écrire.
 	bool IsDTLSHandshakeCompleted() const { return carrier ? carrier->IsDTLSHandshakeCompleted() : dtls.IsHandshakeCompleted(); }
+	//Notre rôle dans ce handshake. Un data channel que NOUS ouvrons en dépend : la
+	//parité de son flux est celle du rôle DTLS (RFC 8832 §6).
+	bool IsDTLSClient() const { return carrier ? carrier->IsDTLSClient() : dtls.IsClientRole(); }
 
 	int SetLocalSTUNCredentials(const char* username, const char* pwd);
 	int SetRemoteSTUNCredentials(const char* username, const char* pwd);

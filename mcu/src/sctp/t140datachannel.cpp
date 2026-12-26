@@ -17,6 +17,8 @@ T140DataChannel::T140DataChannel(SCTPTransport& sctp,Listener& listener) :
 	bound	 = false;
 	open	 = false;
 	streamId = 0;
+	own	 = false;
+	rivalId	 = -1;
 	gettimeofday(&clock,NULL);
 }
 
@@ -45,6 +47,7 @@ int T140DataChannel::OpenChannel(WORD stream)
 		return Error("-T140DataChannel::OpenChannel() | envoi du DATA_CHANNEL_OPEN impossible\n");
 
 	bound	 = true;
+	own	 = true;
 	streamId = stream;
 
 	Log("-T140DataChannel: DATA_CHANNEL_OPEN émis sur le flux %d [%p]\n",stream,this);
@@ -92,12 +95,36 @@ void T140DataChannel::OnMessage(WORD stream,DWORD ppid,const BYTE* data,DWORD si
 				const DWORD length = DCEP::SerializeAck(ack,sizeof(ack));
 				sctp.Send(stream,PPIDControl,ack,length);
 
+				//Le pair a créé le sien alors que nous avions ouvert le nôtre :
+				//le flux le plus bas l'emporte.
+				if (own && stream != streamId)
+				{
+					const bool ours = streamId < stream;
+
+					Log("-T140DataChannel: deux canaux t140, flux %d (nous) et %d (pair),"
+					    " le %d est retenu [%p]\n",
+						streamId,stream,ours ? streamId : stream,this);
+
+					if (ours)
+					{
+						rivalId = stream;
+						return;
+					}
+
+					rivalId = streamId;
+					own	= false;
+				}
+
 				Bind(stream);
 				return;
 			}
 
 			if (DCEP::IsAck(data,size))
 			{
+				//L'accusé du canal que nous avons abandonné au profit du sien.
+				if (stream == rivalId)
+					return;
+
 				if (!bound || stream != streamId)
 				{
 					Log("-T140DataChannel: DATA_CHANNEL_ACK inattendu sur le flux %d [%p]\n",
@@ -117,7 +144,7 @@ void T140DataChannel::OnMessage(WORD stream,DWORD ppid,const BYTE* data,DWORD si
 		case PPIDString:
 		case PPIDStringEmpty:
 		{
-			if (!open || stream != streamId)
+			if ((!open || stream != streamId) && stream != rivalId)
 			{
 				Log("-T140DataChannel: texte reçu sur le flux %d, hors du canal [%p]\n",stream,this);
 				return;
@@ -145,8 +172,8 @@ void T140DataChannel::OnMessage(WORD stream,DWORD ppid,const BYTE* data,DWORD si
 
 void T140DataChannel::OnAssociationUp()
 {
-	//Rien à faire : c'est DCEP qui ouvre le canal, et le cas nominal attend
-	//celui du navigateur.
+	//Rien à faire ici : si c'est à nous d'ouvrir le canal (T140Bridge), c'est la
+	//boucle de la session qui le fait, pas ce callback de la pile.
 	Debug("-T140DataChannel: association montée, en attente du canal [%p]\n",this);
 }
 
@@ -157,8 +184,10 @@ void T140DataChannel::OnAssociationDown()
 
 	Log("-T140DataChannel: association perdue, canal fermé [%p]\n",this);
 
-	bound = false;
-	open  = false;
+	bound	= false;
+	open	= false;
+	own	= false;
+	rivalId = -1;
 
 	{
 		std::lock_guard<std::mutex> lock(mutex);

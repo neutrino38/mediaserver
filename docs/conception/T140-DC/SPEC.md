@@ -744,15 +744,24 @@ reste à surveiller est l'inverse — une association détruite alors qu'un
 datagramme lui arrive encore —, et c'est le rôle de la table de jetons. La suite
 de tests crée et détruit une paire d'associations par test.
 
-### 13.4 Ce que la production ne joue pas
+### 13.4 Qui ouvre le canal : l'offrant
 
-Nous répondons toujours `a=setup:passive`, donc c'est le navigateur qui ouvre
-l'association et le canal. Deux chemins du code ne sont donc jamais empruntés en
-appel réel : l'initiative de l'association, et `OpenDataChannel`. Ils sont
-**joués par les deux tests en boucle locale du §12**, qui les exercent à chaque
-`make check` — c'est la seule façon de ne pas laisser du code mort mentir.
+La conception supposait que le serveur répond toujours, donc que le navigateur
+crée toujours le canal. C'est faux dès qu'un contrôleur **offre** la section, ce
+qu'elixip fait vers l'appelé d'un appel relayé. RFC 8865 §5 confie la création à
+l'offrant : l'appelé attendait notre canal, nous attendions le sien, et le texte
+ne passait dans aucun sens (appel du 2026-12-25).
 
-`OpenDataChannel` est aussi la porte du jour où un client négociera son canal par
+- `remoteSctpPort = 0` dit que le pair n'a rien publié, donc que nous offrons.
+  `T140Bridge` ouvre alors le canal, depuis la boucle de la session, dès que
+  l'association est montée et si le pair ne l'a pas devancé ;
+- la parité du flux suit le rôle DTLS (RFC 8832 §6) : 0 pour le client, 1 pour
+  le serveur ;
+- si les deux bouts ouvrent un canal, le flux **le plus bas** est retenu. Les
+  deux bouts voient les deux numéros et concluent pareil. L'autre reste lu.
+
+`OpenDataChannel` n'a donc plus d'appelant que les tests, qui y jouent le
+navigateur. Elle est aussi la porte du jour où un client négociera son canal par
 le SDP (`a=dcmap`, RFC 8864, `negotiated: true` côté JavaScript) : ce client
 n'émet AUCUN DCEP, et il faudra alors se lier au flux qu'il annonce sans attendre
 d'`OPEN`. Non fait : aucun client déployé ne le demande, et le deviner sans en

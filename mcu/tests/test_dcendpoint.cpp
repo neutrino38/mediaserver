@@ -14,9 +14,9 @@
  * bon thread, et que le texte ressort dans le dialecte que la jambe pontée a
  * négocié — T140 ou T140RED.
  *
- * `OpenDataChannel` n'est pas appelé en production (nous répondons
- * `a=setup:passive`, donc c'est le navigateur qui crée le canal) : c'est ici
- * qu'il est joué, et c'est ce qui l'empêche d'être du code mort qui mente.
+ * Qui ouvre le canal : l'offrant (RFC 8865 §5). Quand c'est nous, le pont le fait
+ * seul et les tests `...LOffrant...` le prouvent sans appeler `OpenDataChannel` ;
+ * les autres l'appellent pour jouer le navigateur.
  *
  * Conception : docs/conception/T140-DC/SPEC.md §6, §12.
  */
@@ -252,6 +252,69 @@ TEST_F(DCEndpointLoopback, LaPerteDuCanalMetUnUFFFDSurLaJambePontee)
 	EXPECT_EQ("\xEF\xBF\xBD",last);
 }
 
+// Appel du 2026-12-25 : elixip offre le data channel à un agent, dont le client
+// attend `ondatachannel` comme RFC 8865 §5 le lui demande. Personne n'ouvrait le
+// canal et le texte ne passait dans aucun sens. B est serveur DTLS, le rôle que
+// nous tenons quand un navigateur répond `active` : flux impair.
+TEST_F(DCEndpointLoopback, LOffrantOuvreLeCanalLuiMeme)
+{
+	//Avant l'ouverture : la première phrase de l'appelant ne doit pas se perdre.
+	SpeakT140(b.dc,"bonjour");
+
+	b.dc.SetRemoteSCTPPort(0);
+	a.dc.SetRemoteSCTPPort(5000);
+
+	ASSERT_TRUE(WaitUntil([&]{ return a.dc.GetStreamId() == 1 &&
+					  b.dc.GetStreamId() == 1; }))
+		<< "l'offrant n'a pas ouvert le canal";
+
+	ASSERT_TRUE(WaitUntil([&]{ return !a.bridged.blocks.empty(); }));
+	EXPECT_EQ("bonjour",a.bridged.blocks[0]);
+
+	SpeakT140(a.dc,"bonsoir");
+	ASSERT_TRUE(WaitUntil([&]{ return !b.bridged.blocks.empty(); }));
+	EXPECT_EQ("bonsoir",b.bridged.blocks[0]);
+}
+
+// Le même, client DTLS : la parité du flux suit le rôle (RFC 8832 §6).
+TEST_F(DCEndpointLoopback, LOffrantClientDtlsOuvreUnFluxPair)
+{
+	a.dc.SetRemoteSCTPPort(0);
+
+	ASSERT_TRUE(WaitUntil([&]{ return a.dc.GetStreamId() >= 0 &&
+					  b.dc.GetStreamId() >= 0; }));
+	EXPECT_EQ(0,a.dc.GetStreamId());
+	EXPECT_EQ(0,b.dc.GetStreamId());
+}
+
+// Celui qui répond n'ouvre rien : le navigateur qui offre crée le canal.
+TEST_F(DCEndpointLoopback, LeRepondantNOuvreRien)
+{
+	a.dc.SetRemoteSCTPPort(5000);
+	b.dc.SetRemoteSCTPPort(5000);
+
+	EXPECT_FALSE(WaitUntil([&]{ return a.dc.GetStreamId() >= 0 ||
+					   b.dc.GetStreamId() >= 0; },1000));
+
+	//L'association était bien montée : c'est un choix, pas une panne.
+	OpenChannel();
+}
+
+// Un pair qui crée le sien quand même : les deux bouts retiennent le même flux.
+TEST_F(DCEndpointLoopback, DeuxOffrantsRetiennentLeMemeCanal)
+{
+	a.dc.SetRemoteSCTPPort(0);
+	b.dc.SetRemoteSCTPPort(0);
+
+	ASSERT_TRUE(WaitUntil([&]{ return a.dc.GetStreamId() >= 0 &&
+					  a.dc.GetStreamId() == b.dc.GetStreamId(); }));
+
+	SpeakT140(a.dc,"un");
+	SpeakT140(b.dc,"deux");
+	ASSERT_TRUE(WaitUntil([&]{ return !a.bridged.blocks.empty() && !b.bridged.blocks.empty(); }));
+	EXPECT_EQ("deux",a.bridged.blocks[0]);
+	EXPECT_EQ("un",b.bridged.blocks[0]);
+}
 
 // Le chemin du contrôleur JSR-309 : EndpointCreate initialise l'endpoint, puis
 // ConfigureMediaConnection remplace son port texte RTP par un DCEndpoint. Le

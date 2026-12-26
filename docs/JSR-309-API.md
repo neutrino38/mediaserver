@@ -1050,7 +1050,12 @@ sort tant que rien n'entre, et l'encodeur garde la cadence d'avant la pause.
 - **`SetupDataChannel`** — les paramètres SCTP d'une jambe texte sur data
   channel (`protocol = 5`). Le contrôleur donne le `a=sctp-port` du pair et
   repart avec les siens, qu'il publie dans son SDP :
-  - `localSctpPort` → `a=sctp-port` de la réponse ;
+  - `remoteSctpPort` = **0 quand le pair n'en a pas encore publié**, donc quand
+    le contrôleur construit une **offre**. Le port vaut alors 5000, et le
+    serveur **crée lui-même le canal** `t140` dès que l'association est montée :
+    c'est le rôle de l'offrant (RFC 8865 §5), et un client qui répond attend ce
+    canal. Avec une valeur non nulle, le serveur répond et attend celui du pair ;
+  - `localSctpPort` → `a=sctp-port` de l'offre ou de la réponse ;
   - `maxMessageSize` → `a=max-message-size` ;
   - `streamId` vaut **-1 tant que le canal n'est pas ouvert** ; il ne sert qu'à
     un `a=dcmap` (RFC 8864) et peut être ignoré.
