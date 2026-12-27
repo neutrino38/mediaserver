@@ -19,6 +19,21 @@ Un contrôleur qui passait `0` en **réponse** à une offre doit maintenant pass
 
 Contrat : `docs/JSR-309-API.md`, `SetupDataChannel`. Conception : `docs/conception/T140-DC/SPEC.md` §13.4.
 
+## Logs de debug : activation à chaud
+
+Le nouveau point HTTP `/status/loglevel` active et désactive les logs de debug sans redémarrer le mediaserver, donc sans couper les appels.
+
+```sh
+curl http://mediaserver:8080/status/loglevel                           # lire
+curl --json '{"debug":true}'  http://mediaserver:8080/status/loglevel  # activer
+curl --json '{"debug":false}' http://mediaserver:8080/status/loglevel  # désactiver
+```
+
+- Le changement n'est pas enregistré : au redémarrage, `[log] debug` de `mediaserver.toml` reprend la main ;
+- comme les autres `/status/*`, ce point n'a pas d'authentification. Le réserver au réseau d'administration.
+
+Contrat : `docs/reference/loglevel-http.md`.
+
 ## Mise à jour
 
 Aucun réglage ne change. Installer les paquets, puis `systemctl restart mediaserver`.
