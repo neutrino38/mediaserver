@@ -4,6 +4,7 @@
 #include "xmlstreaminghandler.h"
 #include "websockets.h"
 #include "statushandler.h"
+#include "loglevelhandler.h"
 #include "mcustatushandler.h"
 #include "audiomixer.h"
 #include "rtmpserver.h"
@@ -573,6 +574,9 @@ int main(int argc,char **argv)
 	//And default status hanlder
 	StatusHandler status(&mcu,&jsr309Manager,startedAt,config->eventQueueExpiresSecs,&speech,&connectivity);
 
+	//Bascule a chaud du journal de debogage
+	LogLevelHandler loglevel;
+
 	//Init de mcu
 	mcu.Init(&xmleventmcu,config->eventQueueExpiresSecs);
 	//Init the broadcaster
@@ -605,6 +609,7 @@ int main(int argc,char **argv)
 	wsServer.AddHandler("/mcu", &mcu );
 	//Add the html status handler
 	server.AddHandler("/status/general",&status);
+	server.AddHandler("/status/loglevel",&loglevel);
         server.AddHandler("/status/mcu",&mcustatus);
 	//Init the rtmp server
 	if (! rtmpServer.Init(config->rtmpPort)) goto server_init_failed;

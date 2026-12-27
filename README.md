@@ -253,7 +253,7 @@ systemctl restart mediaserver
 
 | Key | Default | Description |
 |---|---|---|
-| `[log] debug` | `false` | Enables debug logs. |
+| `[log] debug` | `false` | Enables debug logs. `POST /status/loglevel` changes it at run time ([loglevel-http.md](docs/reference/loglevel-http.md)). |
 | `[control] port` | `8080` | Port of the HTTP server carrying the XML-RPC control API, the HTTP event streams and `/status/general`. |
 | `[rtmp] port` | `1935` | Port of the RTMP server. |
 | `[tls] cert` | `/etc/mediaserver/mcu.crt` | PEM certificate of the server: DTLS, and `wss://` by default. |

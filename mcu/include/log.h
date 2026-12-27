@@ -6,6 +6,7 @@
 #include <stdarg.h>
 #include <pthread.h>
 #include <sys/time.h>
+#include <atomic>
 #include "config.h"
 #include "tools.h"
 class Logger
@@ -18,7 +19,7 @@ public:
     }
 	static bool IsDebugEnabled()
 	{
-		return getInstance().debug;
+		return getInstance().debug.load(std::memory_order_relaxed);
 	}
 
 	static bool EnableDebug(bool debug)
@@ -46,7 +47,8 @@ public:
 		return 0;
 	}
 protected:
-	bool debug;
+	//Basculé à chaud par POST /status/loglevel, lu par tous les threads.
+	std::atomic<bool> debug;
 	FILE* out;
 private:
     Logger()
