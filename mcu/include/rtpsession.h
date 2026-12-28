@@ -718,6 +718,10 @@ private:
 	//iceCheckTransId = transaction id du dernier check émis (corrélation de la réponse).
 	bool	iceConnected;
 	bool	iceCheckStarted;
+	//Dernier check émis en retour d'un check entrant, et vers qui : un pair qui fait de
+	//même répond à chacun par un autre, et l'échange s'emballe s'il n'est pas cadencé.
+	timeval		iceLastTriggered;
+	IPEndpoint	iceLastTriggeredTo;
 	DWORD	iceCheckRto;
 	timeval	iceLastCheck;
 	BYTE	iceCheckTransId[12];
