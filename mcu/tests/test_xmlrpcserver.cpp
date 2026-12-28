@@ -16,6 +16,7 @@
 
 #include "speech_test_util.h"
 #include "xmlrpcserver.h"
+#include "xmlstreaminghandler.h"
 
 namespace
 {
@@ -106,4 +107,38 @@ TEST(XmlRpcServerConnections, LaValeurEstRameneeALaLimiteDuSysteme)
 	EXPECT_EQ(170, XmlRpcServer::FitConnections(171, 1024));
 	EXPECT_EQ(4096, XmlRpcServer::FitConnections(4096, 524288));
 	EXPECT_EQ(1, XmlRpcServer::FitConnections(15, 4));
+}
+
+// Un SIGTERM détruit les files sous des long-polls en cours : le serveur doit
+// s'arrêter, pas attendre un thread bloqué sur une file libérée.
+TEST(XmlRpcServerConnections, LArretTermineLesLongPollsEnCours)
+{
+	const int port = speechtest::FreePort();
+	XmlStreamingHandler events;
+	PingHandler ping;
+	XmlRpcServer server(IPAddress::Parse("127.0.0.1").To(port));
+	server.SetMaxConnections(40);
+	server.AddHandler("/events", &events);
+	server.AddHandler("/ping", &ping);
+	std::thread thread([&] { server.Start(); });
+	ASSERT_EQ(200, Ping(port));
+
+	std::vector<std::future<int>> polls;
+	for (int i = 0; i < 20; ++i)
+	{
+		const std::string path = "/events/" + std::to_string(events.CreateEventQueue());
+		polls.push_back(std::async(std::launch::async, [port, path] {
+			return speechtest::Http("127.0.0.1", port, "GET", path).status;
+		}));
+	}
+	// Une file lue n'est jamais « idle » : plus aucune, tous les polls sont là.
+	for (int i = 0; i < 500 && !events.GetIdleQueues(std::chrono::milliseconds(-1)).empty(); ++i)
+		std::this_thread::sleep_for(std::chrono::milliseconds(10));
+	ASSERT_TRUE(events.GetIdleQueues(std::chrono::milliseconds(-1)).empty());
+
+	events.DestroyAllQueues();
+	for (auto& poll : polls)
+		EXPECT_EQ(200, poll.get());
+	server.Stop();
+	thread.join();
 }

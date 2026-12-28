@@ -127,18 +127,24 @@ XmlStreamingHandler::XmlStreamingHandler()
 
 int XmlStreamingHandler::DestroyAllQueues()
 {
-	for (EventQueues::iterator it = queues.begin(); it!=queues.end(); ++it)
-		//Delete queue
-		it->second->Cancel();
+	EventQueues ended;
 
 	listUse.WaitUnusedAndLock();
-	for (EventQueues::iterator it = queues.begin(); it!=queues.end(); ++it)
-		//Delete queue
-		delete(it->second);
-	//Empty
-	queues.clear();
-	//Unlock
+	ended.swap(queues);
 	listUse.Unlock();
+
+	//Toutes d'abord : les long-polls se terminent ensemble
+	for (EventQueues::iterator it = ended.begin(); it!=ended.end(); ++it)
+		it->second->Cancel();
+
+	for (EventQueues::iterator it = ended.begin(); it!=ended.end(); ++it)
+	{
+		//Un long-poll tient encore la file sans tenir la liste : la libérer
+		//sous lui laissait son thread bloqué, et l'arrêt avec lui
+		it->second->WaitUnusedAndLock();
+		it->second->Unlock();
+		delete(it->second);
+	}
 	return 0;
 }
 
