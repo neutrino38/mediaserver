@@ -19,6 +19,14 @@
 [control]
 # Port de l'API de contrôle XML-RPC (/mcu, /jsr309) et de /status/general.
 #port = 8080
+# Connexions simultanées servies sur ce port, toutes API confondues. Chaque file
+# d'événements lue (long-poll /events/...) en occupe une en permanence : compter
+# une connexion par file, plus une marge pour les commandes. Au-delà, les
+# clients attendent qu'une connexion se libère. De 2 à 4096.
+# Une connexion prend 3 descripteurs, et l'API en utilise la moitié au plus de
+# la limite système (1024 : 170 connexions). Une valeur trop haute est ramenée à
+# ce maximum, avec une erreur dans le journal.
+#max_connections = 15
 
 [rtmp]
 #port = 1935

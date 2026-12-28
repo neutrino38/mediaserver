@@ -345,6 +345,7 @@ RTPSession::RTPSession(MediaFrame::Type media,Listener *listener,MediaFrame::Med
 	iceCheckStarted = false;
 	iceCheckRto     = 0;
 	setZeroTime(&iceLastCheck);
+	setZeroTime(&iceLastTriggered);
 	memset(iceCheckTransId,0,sizeof(iceCheckTransId));
 	//La cible d'envoi n'a encore été posée par personne
 	iceOwnsSendAddr = false;
@@ -775,6 +776,7 @@ int RTPSession::SetRemoteSTUNCredentials(const char* username, const char* pwd)
 		iceConnected    = false;
 		iceCheckStarted = false;
 		iceOwnsSendAddr = false;
+		setZeroTime(&iceLastTriggered);
 	}
 	//P3 : réveille le thread Run (eventfd du Wait, jamais perdu) pour (ré)évaluer
 	//l'émission de checks STUN sortants dès que la destination sera connue.
@@ -1556,6 +1558,7 @@ void RTPSession::DriveDTLSClientHandshake()
 //P3 : bornes de retransmission des binding requests STUN sortants (backoff)
 #define ICE_CHECK_MIN_RTO 250   //ms : premier intervalle de retransmission
 #define ICE_CHECK_MAX_RTO 1500  //ms : intervalle maximal (doublement borné)
+#define ICE_TRIGGERED_MIN_INTERVAL 1000 //ms : entre deux checks en retour vers la même adresse
 
 void RTPSession::SendICEBindingRequest()
 {
@@ -2133,6 +2136,9 @@ int RTPSession::Init()
 
 		//Create new sockets
 		simSocket = socket(socketFamily,SOCK_DGRAM,0);
+		//Pas un port occupé : en essayer un autre n'y changerait rien
+		if (simSocket==FD_INVALID)
+			break;
 		//Dual-stack : sans cela une socket v6 n'entend QUE de l'IPv6, et la
 		//bascule ferait perdre tous les pairs v4 d'un coup.
 		SetDualStack(simSocket);
@@ -2156,6 +2162,8 @@ int RTPSession::Init()
 		}
 		//Create new sockets
 		simRtcpSocket = socket(socketFamily,SOCK_DGRAM,0);
+		if (simRtcpSocket==FD_INVALID)
+			break;
 		//Dual-stack aussi pour le RTCP : une correction partielle laisserait le
 		//RTCP sourd en v6 alors que le RTP y entend.
 		SetDualStack(simRtcpSocket);
@@ -2208,8 +2216,16 @@ int RTPSession::Init()
 		return 1;
 	}
 	//Error
-	Error("RTPSession too many failed attemps opening sockets");
-	
+	Error("-RTPSession: cannot open the RTP sockets [attempts:%d,errno:%d]\n",retries,errno);
+
+	//End() ne ferme que ceux d'une session démarrée
+	if (simSocket!=FD_INVALID)
+		close(simSocket);
+	if (simRtcpSocket!=FD_INVALID)
+		close(simRtcpSocket);
+	simSocket = FD_INVALID;
+	simRtcpSocket = FD_INVALID;
+
 	//Failed
 	return 0;
 }
@@ -2883,62 +2899,72 @@ void RTPSession::ProcessSTUN(STUNMessage* stun,const IPEndpoint& from_addr)
 				}
 			}
 
-			DWORD len = 0;
-			//Create trans id
-			BYTE transId[12];
-			//Set first to 0
-			set4(transId,0,0);
-			//Set timestamp as trans id
-			set8(transId,4,getTime());
-			//Create binding request to send back
-			STUNMessage *request = new STUNMessage(STUNMessage::Request,STUNMessage::Binding,transId);
-			//Check usernames
-			if (iceLocalUsername && iceRemoteUsername)
-				//Add username
-				request->AddUsernameAttribute(iceLocalUsername,iceRemoteUsername);
-				//Add other attributes
-			if ( stun->HasAttribute(STUNMessage::Attribute::IceControlled ) )
+			//Un check en retour par seconde et par adresse. Deux media servers face à
+			//face se renvoyaient sinon le même check sans fin, à la vitesse du réseau.
+			const bool samePeer = SameAddr(iceLastTriggeredTo.Address(),from_addr.Address())
+				&& iceLastTriggeredTo.Port()==from_addr.Port();
+			if (iceRemotePwd && !(samePeer && !isZeroTime(&iceLastTriggered)
+				&& getDifTime(&iceLastTriggered)/1000 < ICE_TRIGGERED_MIN_INTERVAL))
 			{
-				request->AddAttribute(STUNMessage::Attribute::IceControlling,(QWORD)-1);
-				request->AddAttribute(STUNMessage::Attribute::UseCandidate);
-			}
-			else
-				request->AddAttribute(STUNMessage::Attribute::IceControlled,(QWORD)-1);
+				gettimeofday(&iceLastTriggered,NULL);
+				iceLastTriggeredTo = from_addr;
+				DWORD len = 0;
+				//Create trans id
+				BYTE transId[12];
+				//Set first to 0
+				set4(transId,0,0);
+				//Set timestamp as trans id
+				set8(transId,4,getTime());
+				//Create binding request to send back
+				STUNMessage *request = new STUNMessage(STUNMessage::Request,STUNMessage::Binding,transId);
+				//Check usernames
+				if (iceLocalUsername && iceRemoteUsername)
+					//Add username
+					request->AddUsernameAttribute(iceLocalUsername,iceRemoteUsername);
+					//Add other attributes
+				if ( stun->HasAttribute(STUNMessage::Attribute::IceControlled ) )
+				{
+					request->AddAttribute(STUNMessage::Attribute::IceControlling,(QWORD)-1);
+					request->AddAttribute(STUNMessage::Attribute::UseCandidate);
+				}
+				else
+					request->AddAttribute(STUNMessage::Attribute::IceControlled,(QWORD)-1);
 
-			request->AddAttribute(STUNMessage::Attribute::Priority,(DWORD)33554431);
-			//Create  request
-			DWORD size = request->GetSize();
-			BYTE* aux = (BYTE*)malloc(size);
+				request->AddAttribute(STUNMessage::Attribute::Priority,(DWORD)33554431);
+				//Create  request
+				DWORD size = request->GetSize();
+				BYTE* aux = (BYTE*)malloc(size);
 
-			//Check remote pwd
-			if (iceRemotePwd)
-			{
-				Debug("ICE: sending bind request with remote user=[%s], remote password=[%s] to %s:%d.\n",
-			      (iceRemoteUsername != NULL) ? iceRemoteUsername : "no user",
-			      (iceRemotePwd != NULL ) ? iceRemotePwd : "no pwd",
-				 from_addr.Address().ToString().c_str(), from_addr.Port());
+				//Check remote pwd
 				if (iceRemotePwd)
-				//Serialize and autenticate
-					len = request->AuthenticatedFingerPrint(aux,size,iceRemotePwd);
-				else
-				//Do nto authenticate
-					len = request->NonAuthenticatedFingerPrint(aux,size);
+				{
+					Debug("ICE: sending bind request with remote user=[%s], remote password=[%s] to %s:%d.\n",
+				      (iceRemoteUsername != NULL) ? iceRemoteUsername : "no user",
+				      (iceRemotePwd != NULL ) ? iceRemotePwd : "no pwd",
+					 from_addr.Address().ToString().c_str(), from_addr.Port());
+					if (iceRemotePwd)
+					//Serialize and autenticate
+						len = request->AuthenticatedFingerPrint(aux,size,iceRemotePwd);
+					else
+					//Do nto authenticate
+						len = request->NonAuthenticatedFingerPrint(aux,size);
 
-				//Send it — ou pas, si la sérialisation n'a rien produit. Ce cas
-				//sortait de la fonction par un `return 0` qui sautait les trois
-				//libérations ci-dessous : le tampon `aux`, la requête `request` et
-				//le message `stun` fuyaient à chaque binding request qu'on n'arrivait
-				//pas à signer. Rien à émettre n'est pas une raison de ne pas ranger.
-				if (len)
-					sendto(simSocket,aux,len,0,from_addr,from_addr.Len());
-				else
-					Debug("ICE: packet empty no need to send it\n");
+					//Send it — ou pas, si la sérialisation n'a rien produit. Ce cas
+					//sortait de la fonction par un `return 0` qui sautait les trois
+					//libérations ci-dessous : le tampon `aux`, la requête `request` et
+					//le message `stun` fuyaient à chaque binding request qu'on n'arrivait
+					//pas à signer. Rien à émettre n'est pas une raison de ne pas ranger.
+					if (len)
+						sendto(simSocket,aux,len,0,from_addr,from_addr.Len());
+					else
+						Debug("ICE: packet empty no need to send it\n");
+				}
+
+				//Clean memory
+				free(aux);
+				//Clean response
+				delete(request);
 			}
-
-			//Clean memory
-			free(aux);
-			//Clean response
-			delete(request);
 
 			// Needed for DTLS in client mode (otherwise the DTLS "Client Hello" is not sent over the wire)
 			//

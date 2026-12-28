@@ -9,6 +9,8 @@ T140Bridge::T140Bridge(RTPSession& session,T140DataChannel::Listener& listener) 
 	localSCTPPort  = DefaultSCTPPort;
 	remoteSCTPPort = DefaultSCTPPort;
 	wanted	       = false;
+	offering       = false;
+	openTried      = false;
 }
 
 T140Bridge::~T140Bridge()
@@ -49,6 +51,7 @@ int T140Bridge::Stop()
 void T140Bridge::SetRemoteSCTPPort(WORD port)
 {
 	remoteSCTPPort = port ? port : DefaultSCTPPort;
+	offering       = !port;
 }
 
 int T140Bridge::GetStreamId() const
@@ -97,6 +100,16 @@ void T140Bridge::onApplicationTick(DWORD elapsedMs)
 			Error("-T140Bridge: impossible d'ouvrir l'association SCTP [%p]\n",this);
 	}
 
+	//L'offrant crée le canal, sauf si le pair l'a devancé. Ici et non dans
+	//onSCTPAssociationUp : les timers de la pile sont globaux, donc ce callback
+	//peut venir du thread d'une AUTRE session.
+	if (offering && !openTried && sctp.IsUp() && !t140.IsBound())
+	{
+		openTried = true;
+		//RFC 8832 §6 : flux pair pour le client DTLS, impair pour le serveur.
+		OpenChannel(session.IsDTLSClient() ? 0 : 1);
+	}
+
 	//Les timers de la pile, et ce qu'ils ont produit.
 	SCTPTransport::HandleTimers();
 	Flush();
@@ -126,6 +139,7 @@ void T140Bridge::onSCTPMessage(WORD streamId,DWORD ppid,const BYTE* data,DWORD s
 
 void T140Bridge::onSCTPAssociationUp()
 {
+	openTried = false;
 	t140.OnAssociationUp();
 }
 

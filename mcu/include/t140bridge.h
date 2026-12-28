@@ -1,6 +1,7 @@
 #ifndef T140BRIDGE_H
 #define T140BRIDGE_H
 
+#include <atomic>
 #include "config.h"
 #include "rtpsession.h"
 #include "sctptransport.h"
@@ -49,10 +50,14 @@ public:
 	//Émet un T140block. Sûr depuis n'importe quel thread : rien n'est chiffré
 	//ici. Tant que le canal n'est pas ouvert, la trame attend (bornée).
 	int  SendText(const BYTE* data,DWORD size);
-	//Ouvre le canal nous-mêmes. Le cas nominal ne l'appelle pas : nous répondons
-	//`a=setup:passive`, donc c'est le pair qui crée le canal.
+	//Ouvre le canal nous-mêmes. Appelé par la boucle quand c'est nous qui offrons
+	//(voir SetRemoteSCTPPort) ; quand le pair offre, c'est lui qui le crée.
 	int  OpenChannel(WORD streamId);
 
+	//Le `a=sctp-port` du pair. **0 = le pair n'en a pas encore publié**, donc c'est
+	//nous qui OFFRONS : le port vaut alors 5000, et c'est à nous de créer le canal
+	//(RFC 8865 §5). Un pair qui répond attend le nôtre, et sans lui le texte ne
+	//passe dans aucun sens (appel du 2026-12-25).
 	void  SetRemoteSCTPPort(WORD port);
 	WORD  GetLocalSCTPPort() const	{ return localSCTPPort; }
 	DWORD GetMaxMessageSize() const	{ return SCTPTransport::MaxMessageSize; }
@@ -83,6 +88,11 @@ private:
 	//L'association est demandée mais pas encore montée : la boucle attend la fin
 	//du handshake DTLS pour l'ouvrir.
 	bool	wanted;
+	//Nous offrons, donc nous ouvrons le canal. Posé par le thread du contrôleur,
+	//lu par la boucle.
+	std::atomic<bool> offering;
+	//Un essai par association : un échec se dit une fois, pas toutes les 10 ms.
+	std::atomic<bool> openTried;
 };
 
 #endif /* T140BRIDGE_H */

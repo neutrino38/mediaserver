@@ -62,7 +62,8 @@ int RTPEndpoint::Init()
                 return false;
         
         //Start rtp session
-        RTPSession::Init();
+        if (!RTPSession::Init())
+                return -1;
 
         //Inited
         portinited = true;

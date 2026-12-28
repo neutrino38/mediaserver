@@ -377,6 +377,9 @@ public:
 	//SRTP, donc onDTLSSetup ne lui dit jamais rien : c'est ainsi qu'un porteur de
 	//data channel sait qu'il peut commencer à écrire.
 	bool IsDTLSHandshakeCompleted() const { return carrier ? carrier->IsDTLSHandshakeCompleted() : dtls.IsHandshakeCompleted(); }
+	//Notre rôle dans ce handshake. Un data channel que NOUS ouvrons en dépend : la
+	//parité de son flux est celle du rôle DTLS (RFC 8832 §6).
+	bool IsDTLSClient() const { return carrier ? carrier->IsDTLSClient() : dtls.IsClientRole(); }
 
 	int SetLocalSTUNCredentials(const char* username, const char* pwd);
 	int SetRemoteSTUNCredentials(const char* username, const char* pwd);
@@ -715,6 +718,10 @@ private:
 	//iceCheckTransId = transaction id du dernier check émis (corrélation de la réponse).
 	bool	iceConnected;
 	bool	iceCheckStarted;
+	//Dernier check émis en retour d'un check entrant, et vers qui : un pair qui fait de
+	//même répond à chacun par un autre, et l'échange s'emballe s'il n'est pas cadencé.
+	timeval		iceLastTriggered;
+	IPEndpoint	iceLastTriggeredTo;
 	DWORD	iceCheckRto;
 	timeval	iceLastCheck;
 	BYTE	iceCheckTransId[12];

@@ -175,6 +175,32 @@ fi
 %license %{_defaultlicensedir}/mediaserver-speech-%{version}/LICENSE.md
 
 %changelog
+* Mon Dec 28 2026 Emmanuel BUU <emmanuel.buu@ives.fr>
+- version 1.21.1, release 2
+- mediaserver : a court de descripteurs de fichiers, le serveur refuse les
+  nouveaux appels au lieu de s'arreter. Il prend au demarrage toute la limite
+  que le systeme autorise
+- mediaserver : une jambe WebRTC avec texte ne laisse plus environ 100 Ko
+- mediaserver : un check ICE en retour par seconde et par adresse au plus.
+  Deux media servers face a face se les renvoyaient sans fin
+- mediaserver : l'arret aboutit meme quand des files d'evenements sont lues
+
+* Mon Dec 28 2026 Emmanuel BUU <emmanuel.buu@ives.fr>
+- version 1.21.1
+- mediaserver : [control] max_connections regle le nombre de connexions
+  simultanees de l'API de controle (15 par defaut, comme avant). Chaque file
+  d'evenements lue en occupe une. Une valeur que la limite systeme de fichiers
+  ouverts ne permet pas est abaissee, avec une erreur dans le journal
+
+* Fri Dec 25 2026 Emmanuel BUU <emmanuel.buu@ives.fr>
+- version 1.21.0
+- mediaserver : le texte passe sur un data channel que NOUS offrons. Un
+  remoteSctpPort a 0 (SetupDataChannel, SetupParticipantDataChannel) dit que
+  le pair n'a encore rien publie : le serveur cree alors le canal t140
+  lui-meme, comme RFC 8865 le demande a l'offrant. Personne ne l'ouvrait, et
+  le texte ne passait dans aucun sens vers un client qui l'attend
+- deux canaux t140 ouverts en meme temps : le flux le plus bas est retenu
+
 * Fri Dec 04 2026 Emmanuel BUU <emmanuel.buu@ives.fr>
 - version 1.20.0, release 2
 - mediaserver : controle periodique des adresses publiques par STUN, depuis

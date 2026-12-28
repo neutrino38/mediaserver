@@ -366,14 +366,16 @@ void DTLSConnection::SetRemoteFingerprint(Hash hash, const char *fingerprint)
 	}
 
 	remoteHash = hash;
-	char* tmp = strdup(fingerprint);
+	char* copy = strdup(fingerprint);
+	char* tmp = copy;
 	char* value;
 	int pos = 0;
 
 	while ((value = strsep(&tmp, ":")) && (pos != (EVP_MAX_MD_SIZE - 1)))
 		sscanf(value, "%02x", (unsigned int*)&remoteFingerprint[pos++]);
 
-	free(tmp);
+	//strsep a avancé tmp jusqu'à NULL
+	free(copy);
 }
 
 bool DTLSConnection::IsSameRemote(Setup remote, Hash hash, const char *fingerprint) const

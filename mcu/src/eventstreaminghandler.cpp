@@ -58,8 +58,9 @@ int EventStreamingHandler::CreateEvenSource(const char* source)
 	//Get lock on list
 	listUse.WaitUnusedAndLock();
 
-	//Create new
-	sources[source] = new std::list<StreamRequest*>();
+	//Les endpoints d'une même session peuvent partager un nom : garder sa liste
+	if (sources.find(source)==sources.end())
+		sources[source] = new std::list<StreamRequest*>();
 
 	//Unlock
 	listUse.Unlock();

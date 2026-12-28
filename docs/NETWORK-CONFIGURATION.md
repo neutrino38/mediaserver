@@ -668,6 +668,7 @@ Toutes ces clés vivent dans `/etc/mediaserver/mediaserver.toml`.
 | `[network]` | `default_profile = "<nom>"` | `"publicv4"` | Profil employé par les appels qui n'en demandent aucun. |
 | `[rtp]` | `min_port` / `max_port` | `49152` / `65535` | Plage UDP des sessions RTP/RTCP. `min_port` vaut au moins 1024, et la plage compte au moins 50 ports. |
 | `[control]` | `port` | `8080` | Port de l'API de contrôle XML-RPC. |
+| `[control]` | `max_connections` | `15` | Connexions simultanées sur ce port, long-polls compris. |
 | `[rtmp]` | `port` | `1935` | Port RTMP. |
 | `[websocket]` | `port` | `9090` | Port WebSocket. |
 | `[websocket]` | `host` | `""` : aucun | Nom d'hôte annoncé dans les URL des endpoints WebSocket. Utile derrière un proxy inverse ou en `wss://`, où le nom public n'est pas celui de la machine. |

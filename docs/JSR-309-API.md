@@ -336,6 +336,10 @@ Conséquences pour le client :
 - **ouvrir le long-poll sans tarder** après `EventQueueCreate` : le délai court
   dès la création de la file. Une file jamais lue est détruite au bout du même
   délai (ce qui nettoie aussi les sondes de supervision et les appels avortés) ;
+- **chaque long-poll occupe une connexion** du port de contrôle, limitées à
+  `[control] max_connections` (15 par défaut). Quand toutes sont prises, plus
+  aucune commande n'est servie : avec une file par appel ou par conférence,
+  relever ce réglage ;
 - **client à file partagée** (une seule file pour toutes ses sessions, cas du
   client Java `jsr309impl`) : les 60 s sans lecteur emportent **toutes** ses
   sessions d'un coup. C'est le comportement voulu quand le client est mort,
@@ -1050,7 +1054,12 @@ sort tant que rien n'entre, et l'encodeur garde la cadence d'avant la pause.
 - **`SetupDataChannel`** — les paramètres SCTP d'une jambe texte sur data
   channel (`protocol = 5`). Le contrôleur donne le `a=sctp-port` du pair et
   repart avec les siens, qu'il publie dans son SDP :
-  - `localSctpPort` → `a=sctp-port` de la réponse ;
+  - `remoteSctpPort` = **0 quand le pair n'en a pas encore publié**, donc quand
+    le contrôleur construit une **offre**. Le port vaut alors 5000, et le
+    serveur **crée lui-même le canal** `t140` dès que l'association est montée :
+    c'est le rôle de l'offrant (RFC 8865 §5), et un client qui répond attend ce
+    canal. Avec une valeur non nulle, le serveur répond et attend celui du pair ;
+  - `localSctpPort` → `a=sctp-port` de l'offre ou de la réponse ;
   - `maxMessageSize` → `a=max-message-size` ;
   - `streamId` vaut **-1 tant que le canal n'est pas ouvert** ; il ne sert qu'à
     un `a=dcmap` (RFC 8864) et peut être ignoré.

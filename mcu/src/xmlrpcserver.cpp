@@ -3,6 +3,8 @@
 #include <unistd.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
+#include <sys/resource.h>
+#include <algorithm>
 #include "ipaddress.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -14,6 +16,8 @@
 
 #define ERRORMSG "MCU Error."
 #define SHUTDOWNMSG "Shutting down."
+
+static const useconds_t AcceptRetryDelayUs = 200*1000;
 
 /**************************************
 * XmlRpcServer
@@ -42,6 +46,19 @@ XmlRpcServer::XmlRpcServer(const IPEndpoint& listenOn) : XmlRpcServer(listenOn.P
 
 XmlRpcServer::~XmlRpcServer()
 {
+}
+/**************************************
+* FitConnections
+*	Abyss prend 3 descripteurs par connexion (la socket et une paire
+*	d'interruption). L'API n'en prend que la moitié au plus, le reste va aux
+*	sockets RTP et aux fichiers.
+**************************************/
+int XmlRpcServer::FitConnections(int wanted, unsigned long descriptors)
+{
+	const unsigned long DescriptorsPerConnection = 3;
+	const unsigned long fits = std::max(1ul, descriptors / 2 / DescriptorsPerConnection);
+
+	return (unsigned long)wanted > fits ? (int)fits : wanted;
 }
 /**************************************
 * Start
@@ -151,6 +168,19 @@ int XmlRpcServer::Run()
 		//Creamos el servidor
 		ServerCreateSocket(&srv,name, listenFd, DEFAULT_DOCS, listenOn.IsSet() ? NULL : "http.log");
 
+		//Lu par ServerRun : au-delà, Abyss n'accepte plus et les clients attendent.
+		int connections = maxConnections;
+		rlimit files;
+		if (getrlimit(RLIMIT_NOFILE, &files) == 0 && files.rlim_cur != RLIM_INFINITY)
+		{
+			connections = FitConnections(maxConnections, files.rlim_cur);
+			if (connections < maxConnections)
+				Error("-XmlRpcServer: %d connections asked, the system limit of %lu open files allows %d: using %d\n",
+				      maxConnections, (unsigned long)files.rlim_cur, connections, connections);
+		}
+		ServerSetMaxConn(&srv, connections);
+		Log("-XmlRpcServer: %d simultaneous connections at most\n",connections);
+
 		//Iniciamos el servidor
 		ServerInit(&srv);
 
@@ -186,7 +216,20 @@ int XmlRpcServer::Run()
 			Log("-Handler on %s\n",(*it).first.c_str());
 
 		//Ejecutamos
-		ServerRun(&srv);
+		//
+		//ServerRun() rend la main dès qu'un accept() échoue, à court de
+		//descripteurs par exemple. La socket d'écoute et les connexions en
+		//cours restent valides : on reprend sur le MÊME serveur, après une pause
+		//qui laisse des appels se terminer. En créer un second échouait au bind
+		//(port encore tenu) et arrêtait tout le mediaserver.
+		while (true)
+		{
+			ServerRun(&srv);
+			if (!running)
+				break;
+			Error("-XmlRpcServer: cannot accept a connection, trying again\n");
+			usleep(AcceptRetryDelayUs);
+		}
 
 		//Log
 		Log("<Run\n");

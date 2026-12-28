@@ -62,8 +62,8 @@ public:
 
 	//Ouvre le canal nous-mêmes, au lieu d'attendre celui du pair. `streamId`
 	//doit respecter la parité de RFC 8832 §6 : PAIR pour le client DTLS, IMPAIR
-	//pour le serveur. Le cas nominal ne l'appelle pas — c'est le navigateur qui
-	//crée le canal, comme c'est lui qui se connecte à notre WebSocket.
+	//pour le serveur. C'est le rôle de l'OFFRANT (RFC 8865 §5) : quand c'est le
+	//navigateur qui offre, il crée le canal et personne n'appelle ceci.
 	int OpenChannel(WORD streamId);
 
 	//À appeler depuis SCTPTransport::Listener, par le propriétaire.
@@ -77,6 +77,8 @@ public:
 	int  SendText(const BYTE* data,DWORD size);
 
 	bool IsOpen() const { return open; }
+	//Un flux est retenu, que le canal y soit établi ou encore en attente d'ACK.
+	bool IsBound() const { return bound; }
 	WORD GetStreamId() const { return streamId; }
 
 private:
@@ -89,6 +91,12 @@ private:
 	bool	bound;		//un flux est retenu
 	bool	open;		//et le canal y est établi (OPEN vu, ou ACK reçu)
 	WORD	streamId;
+	bool	own;		//ce flux, c'est nous qui l'avons ouvert
+	//Les deux bouts ont ouvert un canal : le flux le plus BAS est retenu, et les
+	//deux bouts voyant les deux numéros, ils arrivent au même verdict. L'autre
+	//reste lu — du texte a pu y partir avant que le pair n'ait tranché — mais on
+	//n'y écrit plus. -1 : pas de second canal.
+	int	rivalId;
 
 	//Texte émis avant que le canal ne soit là : entre le 200 OK et l'ouverture
 	//il s'écoule un aller-retour SDP, un ICE et un handshake DTLS, et la

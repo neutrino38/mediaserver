@@ -109,7 +109,8 @@ int Endpoint::Init()
 		std::shared_ptr<Port> port = it->second;
 
 		PreparePort(port,media);
-		port->Init();
+		if (port->Init() < 0)
+			return -1;
 		if ( media == MediaFrame::Video && port->GetTransport() == MediaFrame::RTP )
 		{
 			std::shared_ptr<RTPEndpoint> rtp = std::dynamic_pointer_cast<RTPEndpoint>(port);
@@ -152,9 +153,12 @@ int Endpoint::CreateVideoStream()
 
 	std::shared_ptr<Port> port(new RTPEndpoint(MediaFrame::Video,(MediaFrame::MediaRole)role));
 	PreparePort(port,MediaFrame::Video);
-	//RTPEndpoint::Init rend 0 en cas de succès : comme Endpoint::Init, on ne
-	//le lit pas.
-	port->Init();
+	if (port->Init() < 0)
+	{
+		std::lock_guard<std::mutex> lock(portsMutex);
+		extraEstimators.erase(role);
+		return Error("-Endpoint::CreateVideoStream: cannot open the stream\n");
+	}
 	std::dynamic_pointer_cast<RTPEndpoint>(port)->SetRemoteRateEstimator(streamEstimator);
 
 	SetPort(MediaFrame::Video,(MediaFrame::MediaRole)role,port);
@@ -905,7 +909,8 @@ int Endpoint::ConfigureMediaConnection( MediaFrame::Type media, MediaFrame::Medi
 			PreparePort(p2,media);
 			//L'endpoint est initialisé dès EndpointCreate : son remplaçant doit
 			//l'être aussi, sinon StartReceiving le refuse.
-			p2->Init();
+			if (p2->Init() < 0)
+				return Error("Cannot open the port of the new transport.\n");
 
 			p2->SwitchJoin(p);
 			SetPort(media, role, p2);

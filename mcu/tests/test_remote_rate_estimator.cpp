@@ -10,6 +10,7 @@
  *     make check-ratecontrol
  */
 #include <gtest/gtest.h>
+#include <algorithm>
 #include <atomic>
 #include <cstring>
 #include <list>

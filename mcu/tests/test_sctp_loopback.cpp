@@ -18,6 +18,8 @@
  */
 #include <gtest/gtest.h>
 
+#include <malloc.h>
+
 #include <chrono>
 #include <string>
 #include <thread>
@@ -232,6 +234,33 @@ TEST_F(SCTPLoopback, LeTexteEmisAvantLOuvertureEstRejoue)
 	EXPECT_EQ("je suis Alice",b.blocks[1]);
 }
 
+// Les deux bouts ouvrent un canal en même temps. Le flux le plus bas l'emporte des
+// deux côtés — la règle qu'applique aussi le client web —, et le texte déjà parti
+// sur l'autre n'est pas perdu.
+TEST_F(SCTPLoopback, DeuxCanauxOuvertsEnsembleSeResolventSurLeFluxLePlusBas)
+{
+	ASSERT_TRUE(PumpUntil(a,b,[&]{ return a.sctp.IsUp() && b.sctp.IsUp(); }));
+
+	ASSERT_EQ(1,a.t140.OpenChannel(1));
+	ASSERT_EQ(1,b.t140.OpenChannel(0));
+	ASSERT_TRUE(PumpUntil(a,b,[&]{ return a.t140.IsOpen() && b.t140.IsOpen(); }));
+
+	EXPECT_EQ(0,a.t140.GetStreamId());
+	EXPECT_EQ(0,b.t140.GetStreamId());
+
+	// A écrit encore sur le canal perdant, comme un pair qui n'a pas tranché.
+	ASSERT_GT(a.sctp.Send(1,T140DataChannel::PPIDString,(const BYTE*)"tard",4),0);
+	ASSERT_TRUE(PumpUntil(a,b,[&]{ return !b.blocks.empty(); }));
+	EXPECT_EQ("tard",b.blocks[0]);
+
+	ASSERT_TRUE(SendAndWait(b,a,"suite",1));
+	EXPECT_EQ("suite",a.blocks[0]);
+
+	// Une seule ouverture annoncée par bout.
+	EXPECT_EQ(1,a.opens);
+	EXPECT_EQ(1,b.opens);
+}
+
 // Un T140block vide se dit par son propre PPID : un message SCTP de longueur
 // nulle n'existe pas.
 TEST_F(SCTPLoopback, UnT140blockVideArriveVide)
@@ -280,6 +309,32 @@ TEST_F(SCTPLoopback, UnCanalSansSousProtocoleT140EstAcceptePourLeTexte)
 
 	EXPECT_EQ((WORD)3,b.t140.GetStreamId());
 	EXPECT_EQ(1,b.opens);
+}
+
+// Une association fermée gardait ses 100 Ko : le pair n'est plus là pour répondre
+// au SHUTDOWN. Mille appels avec texte faisaient une centaine de mégaoctets.
+TEST(SCTPTransportMemory, UneAssociationFermeeRendSaMemoire)
+{
+	const int kRounds = 40;
+	auto round = [](WORD port) {
+		Peer a, b;
+		ASSERT_TRUE(a.Start(port,port + 1));
+		ASSERT_TRUE(b.Start(port + 1,port));
+		ASSERT_TRUE(PumpUntil(a,b,[&]{ return a.sctp.IsUp() && b.sctp.IsUp(); }));
+		a.sctp.End();
+		b.sctp.End();
+	};
+
+	// Les premières associations remplissent les caches de la pile.
+	for (int i = 0; i < 5; i++)
+		round(7000 + 2 * i);
+
+	const size_t before = mallinfo2().uordblks;
+	for (int i = 0; i < kRounds; i++)
+		round(7100 + 2 * i);
+	const size_t after = mallinfo2().uordblks;
+
+	EXPECT_LT(after > before ? after - before : 0,(size_t)1000000);
 }
 
 // La fin de l'association ferme le canal et le DIT : c'est ce qui déclenche le

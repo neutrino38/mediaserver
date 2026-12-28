@@ -45,6 +45,7 @@ TEST(MediaserverConfig, AnEmptyFileTakesEveryDefault)
 
 	EXPECT_FALSE(config->logDebug);
 	EXPECT_EQ(8080, config->controlPort);
+	EXPECT_EQ(15, config->controlMaxConnections);
 	EXPECT_EQ(1935, config->rtmpPort);
 	EXPECT_EQ("/etc/mediaserver/mcu.crt", config->tlsCert);
 	EXPECT_EQ("/etc/mediaserver/mcu.key", config->tlsKey);
@@ -81,6 +82,7 @@ TEST(MediaserverConfig, TheSpecExampleIsRead)
 	auto config = Parse(R"(
 [control]
 port = 9090
+max_connections = 100
 
 [websocket]
 port = 8100
@@ -90,6 +92,7 @@ public_ip = ["203.0.113.12"]
 )", error);
 	ASSERT_TRUE(config) << error;
 	EXPECT_EQ(9090, config->controlPort);
+	EXPECT_EQ(100, config->controlMaxConnections);
 	EXPECT_EQ(8100, config->websocketPort);
 	ASSERT_EQ(1u, config->publicIp.size());
 	EXPECT_EQ("203.0.113.12", config->publicIp[0]);
@@ -196,6 +199,7 @@ TEST(MediaserverConfig, AWrongTypeIsRefusedWithItsPosition)
 TEST(MediaserverConfig, AValueOutOfBoundsIsRefused)
 {
 	ExpectRejected("[control]\nport = 0\n", "'control.port' must be an integer from 1 to 65535");
+	ExpectRejected("[control]\nmax_connections = 1\n", "'control.max_connections' must be an integer from 2 to 4096");
 	ExpectRejected("[rtmp]\nport = 65536\n", "'rtmp.port'");
 	ExpectRejected("[rtp]\nmin_port = 80\n", "'rtp.min_port' must be an integer from 1024 to 65535");
 	ExpectRejected("[rtp]\nmin_port = 30000\nmax_port = 20000\n", "test.toml:3:12: 'rtp.max_port' must exceed 'rtp.min_port' by 50 at least");
@@ -270,12 +274,13 @@ TEST(MediaserverConfig, TheShippedExampleDocumentsEveryKeyWithItsDefault)
 	const std::regex commentedKey("^#([a-z_]+ = .*)$", std::regex::multiline);
 	const std::string uncommented = std::regex_replace(example, commentedKey, "$1");
 	const size_t keys = std::distance(std::sregex_iterator(example.begin(), example.end(), commentedKey), std::sregex_iterator());
-	EXPECT_EQ(31u, keys) << "a key is missing from the shipped example";
+	EXPECT_EQ(32u, keys) << "a key is missing from the shipped example";
 
 	auto config = Parse(uncommented, error);
 	ASSERT_TRUE(config) << error;
 	const MediaserverConfig defaults;
 	EXPECT_EQ(defaults.controlPort, config->controlPort);
+	EXPECT_EQ(defaults.controlMaxConnections, config->controlMaxConnections);
 	EXPECT_EQ(defaults.websocketPort, config->websocketPort);
 	EXPECT_EQ(defaults.rtpMinPort, config->rtpMinPort);
 	EXPECT_EQ(defaults.rtpMaxPort, config->rtpMaxPort);

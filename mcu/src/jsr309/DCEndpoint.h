@@ -59,7 +59,8 @@ public:
 	virtual void onT140ChannelOpen();
 	virtual void onT140ChannelLost();
 
-	//Le `a=sctp-port` du pair, et ce que le contrôleur doit publier des nôtres.
+	//Le `a=sctp-port` du pair (0 = inconnu : nous offrons, donc nous ouvrirons le
+	//canal — voir T140Bridge::SetRemoteSCTPPort), et ce que le contrôleur doit publier des nôtres.
 	void  SetRemoteSCTPPort(WORD port)	{ bridge.SetRemoteSCTPPort(port); }
 	WORD  GetLocalSCTPPort() const		{ return bridge.GetLocalSCTPPort(); }
 	DWORD GetMaxMessageSize() const		{ return bridge.GetMaxMessageSize(); }
@@ -68,10 +69,9 @@ public:
 	int   GetStreamId() const		{ return bridge.GetStreamId(); }
 
 	//Ouvre le canal NOUS-MÊMES (DATA_CHANNEL_OPEN), au lieu d'attendre celui du
-	//pair. Le cas nominal ne l'appelle pas : nous répondons `a=setup:passive`,
-	//donc c'est le navigateur qui crée le canal — comme c'est lui qui se connecte
-	//à notre WebSocket. `streamId` doit respecter la parité de RFC 8832 §6 :
-	//IMPAIR pour le serveur DTLS, le rôle que nous tenons.
+	//pair. En production c'est le pont qui le fait, quand nous offrons ; ceci n'est
+	//que la porte des tests. `streamId` doit respecter la parité de RFC 8832 §6 :
+	//PAIR pour le client DTLS, IMPAIR pour le serveur.
 	int   OpenDataChannel(WORD streamId)	{ return bridge.OpenChannel(streamId); }
 
 	//Ce que la jambe pontée attend, lu dans sa rtpMap par Endpoint::StartReceiving :

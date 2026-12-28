@@ -94,7 +94,7 @@ BFCPSTACKOBJ=BFCPMessage.o BFCPUser.o BFCPFloorRequest.o BFCPFloorControlServer.
       BFCPMsgError.o BFCPMsgFloorQuery.o BFCPMsgFloorRelease.o BFCPMsgFloorRequest.o \
       BFCPMsgFloorRequestStatus.o BFCPMsgFloorStatus.o BFCPMsgHello.o BFCPMsgHelloAck.o
 
-OBJS=httpparser.o websocketserver.o websocketconnection.o websockettransport.o mcu.o multiconf.o rtpparticipant.o rtmpparticipant.o videomixer.o audiomixer.o xmlrpcserver.o xmlhandler.o xmlstreaminghandler.o statushandler.o xmlrpcmcu.o rtpsession.o audiostream.o videostream.o pipeaudioinput.o pipeaudiooutput.o pipevideoinput.o pipevideooutput.o
+OBJS=httpparser.o websocketserver.o websocketconnection.o websockettransport.o mcu.o multiconf.o rtpparticipant.o rtmpparticipant.o videomixer.o audiomixer.o xmlrpcserver.o xmlhandler.o xmlstreaminghandler.o statushandler.o loglevelhandler.o xmlrpcmcu.o rtpsession.o audiostream.o videostream.o pipeaudioinput.o pipeaudiooutput.o pipevideoinput.o pipevideooutput.o
 # logo.o : fourni par libmedkit.a (medkit/logo.h). mcu ne compile plus son propre
 # logo.cpp pour eviter la double definition au link (picturestreamer/mp4writer de
 # libmedkit tirent la classe Logo de l'archive).
@@ -104,7 +104,7 @@ OBJS+=textmixer.o textmixerworker.o textstream.o participanttextws.o pipetextinp
 
 # ipaddress.o : type d'adresse commun v4/v6 (include/ipaddress.h), socle du
 # chantier IPv6. Sans dependance sur le reste du mcu : il ne tire que la libc.
-OBJS+=ipaddress.o addressprofiles.o interfaceaddresses.o stunclient.o publicconnectivity.o audioresampler.o rtpsessionset.o hwprobe.o textmux.o correctiontracker.o configfile.o mediaserverconfig.o
+OBJS+=ipaddress.o addressprofiles.o interfaceaddresses.o stunclient.o publicconnectivity.o audioresampler.o rtpsessionset.o hwprobe.o textmux.o correctiontracker.o configfile.o mediaserverconfig.o filedescriptors.o
 
 # Client du speech-server (docs/conception/SPEECH-PROCESSOR/SPEC.md §5) : le
 # mcu demande ses jetons en libcurl (-lcurl au lien) et lit le JSON du protocole

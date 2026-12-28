@@ -180,6 +180,33 @@ public:
 
 	int Port() const { return ntohs(bound.sin_port); }
 
+	// Joue un pair qui, comme nous, répond à chaque check par le sien. Retourne le
+	// nombre de checks reçus pendant `durationMs`.
+	int EchoChecksFor(int port, int durationMs)
+	{
+		int requests = 0;
+		pollfd pfd = { fd, POLLIN, 0 };
+		timeval start;
+		gettimeofday(&start, NULL);
+		while (getDifTime(&start) / 1000 < (QWORD)durationMs)
+		{
+			if (poll(&pfd, 1, 20) <= 0)
+				continue;
+			BYTE buffer[MTU];
+			const ssize_t size = recv(fd, buffer, sizeof(buffer), 0);
+			STUNMessage* msg = size > 0 ? STUNMessage::Parse(buffer, (DWORD)size) : NULL;
+			if (!msg)
+				continue;
+			if (msg->GetType() == STUNMessage::Request)
+			{
+				requests++;
+				SendStunBindingTo(port);
+			}
+			delete msg;
+		}
+		return requests;
+	}
+
 	// Le pair JETTE une réponse sans MESSAGE-INTEGRITY (RFC 5389 §10.1.2) : c'est
 	// cette distinction qui décide si la paire sera validée.
 	enum class StunAnswer { None, Authenticated, Unauthenticated };
@@ -427,6 +454,23 @@ TEST(RtpLatching, DoesNotReAimWhenIceIsInPlace)
 	ASSERT_TRUE(sess.WaitReceived(1, kExpectTimeoutMs));
 	EXPECT_FALSE(sess.SendsTo(probe))
 		<< "ICE pose la cible lui-meme : ne pas la lui disputer";
+}
+
+// Deux media servers face à face : chacun répond à un check par le sien. Sans
+// cadence, l'échange tournait à la vitesse du réseau et occupait les processeurs.
+TEST(RtpLatching, DeuxPairsQuiSeVerifientNeSEmballentPas)
+{
+	ProbeSocket probe;
+	Session sess;
+	REQUIRE_LOOPBACK(probe, sess);
+
+	sess.session.SetLocalSTUNCredentials("localufrag", "localpwd");
+	sess.session.SetRemoteSTUNCredentials("remoteufrag", "remotepwd");
+
+	ASSERT_TRUE(probe.SendStunBindingTo(sess.session.GetLocalPort()));
+	const int requests = probe.EchoChecksFor(sess.session.GetLocalPort(), 500);
+	EXPECT_GE(requests, 1) << "le premier check entrant doit provoquer le notre";
+	EXPECT_LE(requests, 3);
 }
 
 // ADVERSE — offrir ICE n'est pas le pratiquer. Nous avons annoncé nos credentials,

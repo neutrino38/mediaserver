@@ -42,6 +42,8 @@ int DCEndpoint::Init()
 	//RTP dont on dérive. Rien de plus à ouvrir ici — le pont attend la fin du
 	//handshake DTLS pour monter son association.
 	const int res = RTPEndpoint::Init();
+	if (res < 0)
+		return res;
 
 	//Le canal se demande dès l'Init : le contrôleur peut n'appeler
 	//SetRemoteSCTPPort que plus tard, mais 5000 est le port de tous les

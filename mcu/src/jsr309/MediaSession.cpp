@@ -1,3 +1,4 @@
+#include "filedescriptors.h"
 #include "log.h"
 #include "MediaSession.h"
 #include "JSR309Manager.h"
@@ -799,7 +800,12 @@ int MediaSession::EndpointCreate(std::wstring name,bool audioSupported,bool vide
 	std::shared_ptr<Endpoint> endpoint = std::make_shared<Endpoint>(name,audioSupported,videoSupported,textSupport,bundle);
 
 	//Init it
-	endpoint->Init();
+	if (!FileDescriptors::HasRoomForCall() || endpoint->Init() < 0)
+	{
+		Error("-EndpointCreate refused [%ls]\n",endpoint->GetName().c_str());
+		endpoint->End();
+		return -1;
+	}
 
 	std::lock_guard<std::mutex> lock(mutex);
 
@@ -842,6 +848,9 @@ int MediaSession::EndpointCreateVideoStream(int endpointId)
 	std::shared_ptr<Endpoint> endpoint = GetEndpoint(endpointId);
 	if (!endpoint)
 		return Error("Endpoint not found\n");
+
+	if (!FileDescriptors::HasRoomForCall())
+		return 0;
 
 	//Hors du verrou : la création ouvre une session RTP.
 	const int role = endpoint->CreateVideoStream();
