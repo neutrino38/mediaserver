@@ -175,6 +175,13 @@ fi
 %license %{_defaultlicensedir}/mediaserver-speech-%{version}/LICENSE.md
 
 %changelog
+* Mon Dec 28 2026 Emmanuel BUU <emmanuel.buu@ives.fr>
+- version 1.21.1
+- mediaserver : [control] max_connections regle le nombre de connexions
+  simultanees de l'API de controle (15 par defaut, comme avant). Chaque file
+  d'evenements lue en occupe une. Une valeur que la limite systeme de fichiers
+  ouverts ne permet pas est abaissee, avec une erreur dans le journal
+
 * Fri Dec 25 2026 Emmanuel BUU <emmanuel.buu@ives.fr>
 - version 1.21.0
 - mediaserver : le texte passe sur un data channel que NOUS offrons. Un
