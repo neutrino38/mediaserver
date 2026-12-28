@@ -1,3 +1,4 @@
+#include "filedescriptors.h"
 #include "log.h"
 #include "xmlrpcserver.h"
 #include "xmlhandler.h"
@@ -213,6 +214,11 @@ int main(int argc,char **argv)
 	rlimit l = {RLIM_INFINITY,RLIM_INFINITY};
 	//Set new limit
         setrlimit(RLIMIT_CORE, &l);
+
+	//Avant l'API de contrôle, qui compte ses connexions sur cette limite. La
+	//réserve garde de quoi la servir quand les appels ont pris tout le reste.
+	Log("-Open files: %lu at most\n",FileDescriptors::RaiseLimit());
+	FileDescriptors::SetReserve(3ul*config->controlMaxConnections+64);
 
 	//Set log level
 	av_log_set_callback(log_ffmpeg);
@@ -542,6 +548,8 @@ int main(int argc,char **argv)
 	}
 	//
 	//Create services
+	//0 seulement après un arrêt demandé : sinon systemd ne relance pas
+	int exitCode = EXIT_FAILURE;
 	MCU		mcu;
 	Broadcaster	broadcaster;
 	JSR309Manager	jsr309Manager;
@@ -670,7 +678,8 @@ int main(int argc,char **argv)
 	if(!config->moteliHost.empty()) rqServer.Start(&rqHandler);
 #endif
 	//Run it
-	server.Start();
+	if (server.Start())
+		exitCode = EXIT_SUCCESS;
 
 server_init_failed:
 	//Avant le réacteur : ni jeton ni connexion sortante ne doivent viser un
@@ -689,5 +698,7 @@ server_init_failed:
 	broadcaster.End();
 	//End the jsr309
 	jsr309Manager.End();
+
+	return exitCode;
 }
 

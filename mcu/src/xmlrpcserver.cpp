@@ -17,6 +17,8 @@
 #define ERRORMSG "MCU Error."
 #define SHUTDOWNMSG "Shutting down."
 
+static const useconds_t AcceptRetryDelayUs = 200*1000;
+
 /**************************************
 * XmlRpcServer
 *	Constructor
@@ -48,9 +50,8 @@ XmlRpcServer::~XmlRpcServer()
 /**************************************
 * FitConnections
 *	Abyss prend 3 descripteurs par connexion (la socket et une paire
-*	d'interruption). À court de descripteurs, son accept() échoue, ServerRun()
-*	rend la main et le mediaserver s'arrête : l'API n'en prend donc que la
-*	moitié au plus, le reste va aux sockets RTP et aux fichiers.
+*	d'interruption). L'API n'en prend que la moitié au plus, le reste va aux
+*	sockets RTP et aux fichiers.
 **************************************/
 int XmlRpcServer::FitConnections(int wanted, unsigned long descriptors)
 {
@@ -215,7 +216,20 @@ int XmlRpcServer::Run()
 			Log("-Handler on %s\n",(*it).first.c_str());
 
 		//Ejecutamos
-		ServerRun(&srv);
+		//
+		//ServerRun() rend la main dès qu'un accept() échoue, à court de
+		//descripteurs par exemple. La socket d'écoute et les connexions en
+		//cours restent valides : on reprend sur le MÊME serveur, après une pause
+		//qui laisse des appels se terminer. En créer un second échouait au bind
+		//(port encore tenu) et arrêtait tout le mediaserver.
+		while (true)
+		{
+			ServerRun(&srv);
+			if (!running)
+				break;
+			Error("-XmlRpcServer: cannot accept a connection, trying again\n");
+			usleep(AcceptRetryDelayUs);
+		}
 
 		//Log
 		Log("<Run\n");

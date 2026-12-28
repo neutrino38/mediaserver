@@ -696,7 +696,10 @@ xmlrpc_value* EndpointCreate(xmlrpc_env *env, xmlrpc_value *param_array, void *u
 
 	//La borramos
 	int endpointId = session->EndpointCreate(parser.GetWString(),audioSupported,videoSupported,textSupported,bundle != 0);
-	
+
+	if (endpointId<0)
+		return xmlerror(env,"Could not create the endpoint: out of resources\n");
+
 	std::shared_ptr<Endpoint> ep = session->GetEndpoint(endpointId);
 
 	if (ep != NULL)
@@ -714,10 +717,6 @@ xmlrpc_value* EndpointCreate(xmlrpc_env *env, xmlrpc_value *param_array, void *u
 			ep->SetEventHandler(MediaFrame::Text, MediaFrame::VIDEO_MAIN,sessionId,jsr);
 		}
 	}
-
-	//Salimos
-	if(endpointId<0)
-		return xmlerror(env,"Could not set input token for media bridge\n");
 
 	//Devolvemos el resultado
 	return xmlok(env,xmlrpc_build_value(env,"(i)",endpointId));

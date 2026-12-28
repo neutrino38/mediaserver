@@ -1,3 +1,4 @@
+#include "filedescriptors.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <algorithm>
@@ -560,6 +561,9 @@ int MultiConf::CreateParticipant(int mosaicId,int sidebarId,std::wstring name,Pa
 	//SI no tamos iniciados pasamos
 	if (!inited)
 		return Error("Not inited\n");
+
+	if (!FileDescriptors::HasRoomForCall())
+		return Error("-CreateParticipant refused\n");
 
 	//Get lock
 	participantsLock.WaitUnusedAndLock();

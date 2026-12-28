@@ -1,5 +1,6 @@
 #ifndef _XMLRPCSERVER_H_
 #define _XMLRPCSERVER_H_
+#include <atomic>
 #include <xmlrpc.h>
 #include <xmlrpc-c/abyss.h>
 #include <xmlrpc-c/server_abyss.h>
@@ -34,6 +35,7 @@ public:
 	//`wanted`, lowered to what `descriptors` (RLIMIT_NOFILE) can carry.
 	static int FitConnections(int wanted, unsigned long descriptors);
 
+	//Serves until Stop(). 0 when it could not listen.
 	int Start();
 	int Run();
 	int Stop();
@@ -49,7 +51,7 @@ protected:
 
 private:
 	typedef std::map<std::string,Handler *> LstHandlers;
-	int running;
+	std::atomic<bool> running{false};
 	int port;
 	int maxConnections = DefaultMaxConnections;
 	IPEndpoint listenOn;

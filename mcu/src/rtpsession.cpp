@@ -2136,6 +2136,9 @@ int RTPSession::Init()
 
 		//Create new sockets
 		simSocket = socket(socketFamily,SOCK_DGRAM,0);
+		//Pas un port occupé : en essayer un autre n'y changerait rien
+		if (simSocket==FD_INVALID)
+			break;
 		//Dual-stack : sans cela une socket v6 n'entend QUE de l'IPv6, et la
 		//bascule ferait perdre tous les pairs v4 d'un coup.
 		SetDualStack(simSocket);
@@ -2159,6 +2162,8 @@ int RTPSession::Init()
 		}
 		//Create new sockets
 		simRtcpSocket = socket(socketFamily,SOCK_DGRAM,0);
+		if (simRtcpSocket==FD_INVALID)
+			break;
 		//Dual-stack aussi pour le RTCP : une correction partielle laisserait le
 		//RTCP sourd en v6 alors que le RTP y entend.
 		SetDualStack(simRtcpSocket);
@@ -2211,8 +2216,16 @@ int RTPSession::Init()
 		return 1;
 	}
 	//Error
-	Error("RTPSession too many failed attemps opening sockets");
-	
+	Error("-RTPSession: cannot open the RTP sockets [attempts:%d,errno:%d]\n",retries,errno);
+
+	//End() ne ferme que ceux d'une session démarrée
+	if (simSocket!=FD_INVALID)
+		close(simSocket);
+	if (simRtcpSocket!=FD_INVALID)
+		close(simRtcpSocket);
+	simSocket = FD_INVALID;
+	simRtcpSocket = FD_INVALID;
+
 	//Failed
 	return 0;
 }
