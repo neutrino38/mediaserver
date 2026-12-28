@@ -2,7 +2,9 @@
 
 Le serveur tient dans la durée sous forte charge, et le nombre de connexions simultanées de l'API de contrôle se règle.
 
-## Tenue en charge
+## Tenue en charge (release 2)
+
+Ces corrections sont dans les paquets `1.21.1-2`.
 
 - **Le serveur ne s'arrête plus quand les fichiers ouverts viennent à manquer.** Il s'éteignait au-delà d'environ 1024 descripteurs. Il prend désormais au démarrage tout ce que le système autorise (`-Open files: N at most` dans le journal), et s'il en manque quand même, il refuse le nouvel appel et garde ceux en cours.
 - **Le texte sur data channel ne perd plus de mémoire.** Chaque jambe WebRTC avec texte laissait environ 100 Ko derrière elle.

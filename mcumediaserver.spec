@@ -2,7 +2,7 @@ Name:      %name
 Version:   %version
 #Ne pas enlever le .ives a la fin de la release !
 #Cela est utilise par les scripts de recherche de package.
-Release:   1.ives%{?dist}
+Release:   2.ives%{?dist}
 Summary:   [IVeS] librairies partag꦳ pour asterisk de Fontventa.
 Vendor:    IVeS / Fontventa
 Group:     Applications/Internet
@@ -175,6 +175,16 @@ fi
 %license %{_defaultlicensedir}/mediaserver-speech-%{version}/LICENSE.md
 
 %changelog
+* Mon Dec 28 2026 Emmanuel BUU <emmanuel.buu@ives.fr>
+- version 1.21.1, release 2
+- mediaserver : a court de descripteurs de fichiers, le serveur refuse les
+  nouveaux appels au lieu de s'arreter. Il prend au demarrage toute la limite
+  que le systeme autorise
+- mediaserver : une jambe WebRTC avec texte ne laisse plus environ 100 Ko
+- mediaserver : un check ICE en retour par seconde et par adresse au plus.
+  Deux media servers face a face se les renvoyaient sans fin
+- mediaserver : l'arret aboutit meme quand des files d'evenements sont lues
+
 * Mon Dec 28 2026 Emmanuel BUU <emmanuel.buu@ives.fr>
 - version 1.21.1
 - mediaserver : [control] max_connections regle le nombre de connexions
