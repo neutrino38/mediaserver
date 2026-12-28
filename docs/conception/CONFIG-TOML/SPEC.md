@@ -91,6 +91,7 @@ qu'avec `-f`.
 | Clé | Défaut | Remplace |
 |---|---|---|
 | `port` | `8080` | `--http-port` |
+| `max_connections` | `15` | — (nouveau en 1.21.0) |
 
 ### `[rtmp]`
 

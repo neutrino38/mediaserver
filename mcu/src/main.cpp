@@ -275,6 +275,7 @@ int main(int argc,char **argv)
 
 	//Create servers
 	XmlRpcServer	server(config->controlPort);
+	server.SetMaxConnections(config->controlMaxConnections);
 	RTMPServer	rtmpServer;
 	WebSocketServer wsServer;
 

@@ -336,6 +336,10 @@ Conséquences pour le client :
 - **ouvrir le long-poll sans tarder** après `EventQueueCreate` : le délai court
   dès la création de la file. Une file jamais lue est détruite au bout du même
   délai (ce qui nettoie aussi les sondes de supervision et les appels avortés) ;
+- **chaque long-poll occupe une connexion** du port de contrôle, limitées à
+  `[control] max_connections` (15 par défaut). Quand toutes sont prises, plus
+  aucune commande n'est servie : avec une file par appel ou par conférence,
+  relever ce réglage ;
 - **client à file partagée** (une seule file pour toutes ses sessions, cas du
   client Java `jsr309impl`) : les 60 s sans lecteur emportent **toutes** ses
   sessions d'un coup. C'est le comportement voulu quand le client est mort,

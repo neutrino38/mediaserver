@@ -17,6 +17,7 @@ struct MediaserverConfig
 	bool		logDebug = false;
 
 	int		controlPort = 8080;
+	int		controlMaxConnections = 15;
 	int		rtmpPort = 1935;
 
 	std::string	tlsCert = "/etc/mediaserver/mcu.crt";

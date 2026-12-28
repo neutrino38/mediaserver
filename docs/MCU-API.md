@@ -369,6 +369,10 @@ Autres conséquences :
 - **ouvrir le long-poll sans tarder** après `EventQueueCreate` : le délai court
   dès la création de la file, et une file jamais lue est détruite au bout du
   même délai ;
+- **chaque long-poll occupe une connexion** du port de contrôle, limitées à
+  `[control] max_connections` (15 par défaut). Quand toutes sont prises, plus
+  aucune commande n'est servie : avec une file par appel ou par conférence,
+  relever ce réglage ;
 - **`queueId` doit désigner une file réelle** : une conférence créée avec un
   `queueId` > 0 fantaisiste est détruite au bout du délai de grâce, comme si sa
   file avait été supprimée. Seul `queueId` ≤ 0 (« pas de file », ce que produit

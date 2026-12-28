@@ -3,6 +3,8 @@
 #include <unistd.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
+#include <sys/resource.h>
+#include <algorithm>
 #include "ipaddress.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -42,6 +44,20 @@ XmlRpcServer::XmlRpcServer(const IPEndpoint& listenOn) : XmlRpcServer(listenOn.P
 
 XmlRpcServer::~XmlRpcServer()
 {
+}
+/**************************************
+* FitConnections
+*	Abyss prend 3 descripteurs par connexion (la socket et une paire
+*	d'interruption). À court de descripteurs, son accept() échoue, ServerRun()
+*	rend la main et le mediaserver s'arrête : l'API n'en prend donc que la
+*	moitié au plus, le reste va aux sockets RTP et aux fichiers.
+**************************************/
+int XmlRpcServer::FitConnections(int wanted, unsigned long descriptors)
+{
+	const unsigned long DescriptorsPerConnection = 3;
+	const unsigned long fits = std::max(1ul, descriptors / 2 / DescriptorsPerConnection);
+
+	return (unsigned long)wanted > fits ? (int)fits : wanted;
 }
 /**************************************
 * Start
@@ -150,6 +166,19 @@ int XmlRpcServer::Run()
 
 		//Creamos el servidor
 		ServerCreateSocket(&srv,name, listenFd, DEFAULT_DOCS, listenOn.IsSet() ? NULL : "http.log");
+
+		//Lu par ServerRun : au-delà, Abyss n'accepte plus et les clients attendent.
+		int connections = maxConnections;
+		rlimit files;
+		if (getrlimit(RLIMIT_NOFILE, &files) == 0 && files.rlim_cur != RLIM_INFINITY)
+		{
+			connections = FitConnections(maxConnections, files.rlim_cur);
+			if (connections < maxConnections)
+				Error("-XmlRpcServer: %d connections asked, the system limit of %lu open files allows %d: using %d\n",
+				      maxConnections, (unsigned long)files.rlim_cur, connections, connections);
+		}
+		ServerSetMaxConn(&srv, connections);
+		Log("-XmlRpcServer: %d simultaneous connections at most\n",connections);
 
 		//Iniciamos el servidor
 		ServerInit(&srv);

@@ -18,6 +18,9 @@ public:
 class XmlRpcServer
 {
 public:
+	//Abyss's own default.
+	static constexpr int DefaultMaxConnections = 15;
+
 	XmlRpcServer(int port);
 	//Listens on the given address: no address profile, no /stop, no log file.
 	//Abyss stores the peer address in a 16-byte `struct sockaddr`, so
@@ -25,6 +28,11 @@ public:
 	XmlRpcServer(const IPEndpoint& listenOn);
 	~XmlRpcServer();
 	int AddHandler(std::string base,Handler* hnd);
+	//Connections served at once, event long-polls included; the next ones
+	//wait for a free slot. Call before Start().
+	void SetMaxConnections(int max) { maxConnections = max; }
+	//`wanted`, lowered to what `descriptors` (RLIMIT_NOFILE) can carry.
+	static int FitConnections(int wanted, unsigned long descriptors);
 
 	int Start();
 	int Run();
@@ -43,6 +51,7 @@ private:
 	typedef std::map<std::string,Handler *> LstHandlers;
 	int running;
 	int port;
+	int maxConnections = DefaultMaxConnections;
 	IPEndpoint listenOn;
 	TServer srv;
 	LstHandlers lstHandlers;

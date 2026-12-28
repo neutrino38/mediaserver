@@ -255,6 +255,7 @@ systemctl restart mediaserver
 |---|---|---|
 | `[log] debug` | `false` | Enables debug logs. `POST /status/loglevel` changes it at run time ([loglevel-http.md](docs/reference/loglevel-http.md)). |
 | `[control] port` | `8080` | Port of the HTTP server carrying the XML-RPC control API, the HTTP event streams and `/status/general`. |
+| `[control] max_connections` | `15` | Simultaneous connections on that port, 2 to 4096. Each event queue being read holds one permanently; further clients wait. Lowered, with an error in the log, to what half of the open files limit can carry (3 files per connection: 170 for 1024). |
 | `[rtmp] port` | `1935` | Port of the RTMP server. |
 | `[tls] cert` | `/etc/mediaserver/mcu.crt` | PEM certificate of the server: DTLS, and `wss://` by default. |
 | `[tls] key` | `/etc/mediaserver/mcu.key` | Its private key. |

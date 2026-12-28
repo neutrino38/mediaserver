@@ -67,6 +67,7 @@ void Read(ConfigSection root, MediaserverConfig& config)
 
 	ConfigSection control = root.Section("control");
 	control.Int("port", config.controlPort, 1, 65535);
+	control.Int("max_connections", config.controlMaxConnections, 2, 4096);
 	control.RejectUnknown();
 
 	ConfigSection rtmp = root.Section("rtmp");
