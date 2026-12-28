@@ -18,6 +18,8 @@
  */
 #include <gtest/gtest.h>
 
+#include <malloc.h>
+
 #include <chrono>
 #include <string>
 #include <thread>
@@ -307,6 +309,32 @@ TEST_F(SCTPLoopback, UnCanalSansSousProtocoleT140EstAcceptePourLeTexte)
 
 	EXPECT_EQ((WORD)3,b.t140.GetStreamId());
 	EXPECT_EQ(1,b.opens);
+}
+
+// Une association fermée gardait ses 100 Ko : le pair n'est plus là pour répondre
+// au SHUTDOWN. Mille appels avec texte faisaient une centaine de mégaoctets.
+TEST(SCTPTransportMemory, UneAssociationFermeeRendSaMemoire)
+{
+	const int kRounds = 40;
+	auto round = [](WORD port) {
+		Peer a, b;
+		ASSERT_TRUE(a.Start(port,port + 1));
+		ASSERT_TRUE(b.Start(port + 1,port));
+		ASSERT_TRUE(PumpUntil(a,b,[&]{ return a.sctp.IsUp() && b.sctp.IsUp(); }));
+		a.sctp.End();
+		b.sctp.End();
+	};
+
+	// Les premières associations remplissent les caches de la pile.
+	for (int i = 0; i < 5; i++)
+		round(7000 + 2 * i);
+
+	const size_t before = mallinfo2().uordblks;
+	for (int i = 0; i < kRounds; i++)
+		round(7100 + 2 * i);
+	const size_t after = mallinfo2().uordblks;
+
+	EXPECT_LT(after > before ? after - before : 0,(size_t)1000000);
 }
 
 // La fin de l'association ferme le canal et le DIT : c'est ce qui déclenche le

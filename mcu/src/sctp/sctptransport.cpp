@@ -94,6 +94,13 @@ int SCTPTransport::Init(WORD localPort,WORD remotePort)
 	int nodelay = 1;
 	usrsctp_setsockopt(sock,IPPROTO_SCTP,SCTP_NODELAY,&nodelay,sizeof(nodelay));
 
+	//Fermer libère tout de suite. Sans cela usrsctp négocie la fermeture avec un
+	//pair déjà parti, et garde les 100 Ko de l'association à chaque appel.
+	struct linger abortive;
+	abortive.l_onoff  = 1;
+	abortive.l_linger = 0;
+	usrsctp_setsockopt(sock,SOL_SOCKET,SO_LINGER,&abortive,sizeof(abortive));
+
 	//Reset de flux : c'est ainsi qu'un canal se ferme proprement (RFC 8831 §6.7).
 	struct sctp_assoc_value reset;
 	memset(&reset,0,sizeof(reset));
